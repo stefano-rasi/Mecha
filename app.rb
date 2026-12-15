@@ -2,12 +2,13 @@ require 'json'
 require 'base64'
 
 require 'opal'
+require 'slim'
 require 'sinatra'
 
 JAVASCRIPT = {}
 
 get '/' do
-    send_file 'templates/game.html'
+    slim :game
 end
 
 get '/styles/*' do |path|
@@ -17,7 +18,7 @@ end
 get '/game.js' do
     content_type 'application/javascript'
 
-    files = Dir['views/**/*.rb', 'lib/**/*.rb']
+    files = Dir['lib/**/*.rb']
 
     version = files.map { |file| [file, File.mtime(file)] }
 
@@ -26,7 +27,7 @@ get '/game.js' do
 
         builder.append_paths('.')
 
-        builder.build('views/game.rb')
+        builder.build('lib/game.rb')
 
         source_map = Base64.strict_encode64(JSON.dump(builder.source_map.as_json))
 

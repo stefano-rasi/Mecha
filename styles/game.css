@@ -1,15 +1,27 @@
 body {
     margin: 0;
+
     padding: 0;
+
     overflow: hidden;
 }
 
 #help {
-    position: absolute;
     left: 16px;
-    bottom: 16px;
-    color: white;
+
     font: 13px/1.6 monospace;
+
+    color: white;
+
+    bottom: 16px;
+
+    position: absolute;
+
     text-shadow: 0 0 4px black;
+
     pointer-events: none;
+}
+
+#help span + span::before {
+    content: ' · ';
 }

@@ -1,9 +1,9 @@
 require 'opal'
 
-require 'lib/three'
-require 'lib/window'
-require 'lib/console'
-require 'lib/document'
+require 'lib/js/three'
+require 'lib/js/window'
+require 'lib/js/console'
+require 'lib/js/document'
 
 require_relative 'mecha'
 
@@ -21,7 +21,11 @@ class Game
     CAMERA_MIN_PITCH = -0.2
     CAMERA_MAX_PITCH = 1.4
 
+    CAMERA_MIN_RADIUS = 6
+    CAMERA_MAX_RADIUS = 60
+
     MOUSE_SENSITIVITY = 0.005
+    WHEEL_SENSITIVITY = 0.001
 
     def start()
         @keys = {}
@@ -29,6 +33,7 @@ class Game
         @camera_yaw = 0
         @camera_offset = 0
         @camera_pitch = CAMERA_PITCH
+        @camera_radius = CAMERA_RADIUS
 
         create_renderer()
         create_scene()
@@ -43,6 +48,7 @@ class Game
         @clock = Three::Clock.new()
 
         listen_to_mouse()
+        listen_to_wheel()
         listen_to_keyboard()
         listen_to_resize()
 
@@ -149,6 +155,13 @@ class Game
         end
     end
 
+    def listen_to_wheel()
+        @renderer.domElement.addEventListener('wheel') do |event|
+            @camera_radius *= 1 + Native(event).deltaY * WHEEL_SENSITIVITY
+            @camera_radius = @camera_radius.clamp(CAMERA_MIN_RADIUS, CAMERA_MAX_RADIUS)
+        end
+    end
+
     def listen_to_keyboard()
         Window.addEventListener('keydown') do |event|
             @keys[Native(event).code] = true
@@ -198,13 +211,13 @@ class Game
 
         yaw = @camera_yaw + @camera_offset
 
-        horizontal = Math.cos(@camera_pitch) * CAMERA_RADIUS
+        horizontal = Math.cos(@camera_pitch) * @camera_radius
 
         look_y = position.y + CAMERA_LOOK_HEIGHT
 
         @camera.position.set(
             position.x - Math.sin(yaw) * horizontal,
-            [look_y + Math.sin(@camera_pitch) * CAMERA_RADIUS, 0.5].max,
+            [look_y + Math.sin(@camera_pitch) * @camera_radius, 0.5].max,
             position.z - Math.cos(yaw) * horizontal
         )
 

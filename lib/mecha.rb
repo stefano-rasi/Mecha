@@ -1,6 +1,6 @@
 require 'opal'
 
-require 'lib/three'
+require 'lib/js/three'
 
 class Mecha
     STRIDE = 0.55
