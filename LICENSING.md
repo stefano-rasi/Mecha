@@ -32,6 +32,7 @@ Rules:
 | three.js | 0.170.0 | MIT | Bundled into `public/three.js`, including the add-ons Sky, CSM, EffectComposer, RenderPass, GTAOPass, UnrealBloomPass, OutputPass, ShaderPass (same package and license) |
 | webpack runtime | 5.x | MIT | Small runtime emitted into the bundle |
 | Opal runtime and corelib | 1.8.3 | MIT | Compiled into `/game.js` together with our code |
+| Rapier physics (`@dimforge/rapier3d-compat`) | 0.21.0 | Apache-2.0 | Bundled into `public/three.js` (WebAssembly inlined); no dependencies. Apache-2.0 requires shipping its license text (no NOTICE file in the package) |
 
 ### Server and build (not shipped while the game is a hosted web game)
 

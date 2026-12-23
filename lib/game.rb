@@ -13,6 +13,8 @@ require_relative 'atmosphere'
 require_relative 'post_processing'
 require_relative 'debug_overlay'
 require_relative 'effects'
+require_relative 'physics'
+require_relative 'destruction'
 require_relative 'mecha'
 
 class Game
@@ -44,6 +46,14 @@ class Game
     # Game hours per real second while time flows (T).
     TIME_SPEED = 0.1
 
+    # Destruction prototype: X blasts what the screen centre aims at, within range;
+    # otherwise this far ahead of the mecha.
+    BLAST_RANGE = 300
+    BLAST_MIN_RANGE = 8
+    BLAST_DISTANCE = 22
+    BLAST_HEIGHT = 3
+    BLAST_RADIUS = 9
+
     def start()
         @keys = {}
 
@@ -63,6 +73,9 @@ class Game
         create_camera()
         create_world()
 
+        @physics = Physics.new(@terrain)
+        @destruction = Destruction.new(@scene, @terrain, @physics)
+
         @mecha = Mecha.new
 
         @scene.add(@mecha.root)
@@ -70,13 +83,15 @@ class Game
         @time = TimeOfDay.new
         @atmosphere = Atmosphere.new(@renderer, @scene, @camera)
 
-        (@terrain.materials + @scenery.materials + Mecha::MATERIALS).each do |material|
+        (@terrain.materials + @scenery.materials + @destruction.materials + Mecha::MATERIALS).each do |material|
             @atmosphere.setup_material(material)
         end
 
         @post = PostProcessing.new(@renderer, @scene, @camera)
         @debug = DebugOverlay.new(@renderer)
         @effects = Effects.new(@scene)
+
+        @effects.ground = @terrain
 
         resize_effects()
 
@@ -202,7 +217,7 @@ class Game
             event.preventDefault()
 
             @debug.toggle()
-        elsif code == 'Space' || code == 'KeyE'
+        elsif code == 'Space' || code == 'KeyE' || code == 'KeyX'
             event.preventDefault()
 
             @pressed[code] = true
@@ -231,6 +246,8 @@ class Game
             dash: @pressed['KeyE']
         }
 
+        blast = @pressed['KeyX']
+
         @pressed = {}
 
         events = @mecha.update(dt, input, @terrain)
@@ -238,11 +255,20 @@ class Game
         handle_events(events)
         boost_effects()
 
+        position = @mecha.position
+
+        @physics.move_mecha(position.x, position.y, position.z)
+        @physics.step(dt)
+
+        @destruction.update()
+
+        trigger_blast() if blast
+
         @time.advance(dt * TIME_SPEED) if @time.flowing
 
         follow_camera(dt)
 
-        sample = @atmosphere.update(@time)
+        sample = @atmosphere.update(@time, @effects.haze)
 
         @post.apply(sample)
         @effects.update(dt, sample)
@@ -284,6 +310,47 @@ class Game
         @mecha.nozzles.each { |nozzle| @effects.thrust(nozzle, direction, amount) }
 
         motion.feet.each { |foot| @effects.skid(foot[:x], foot[:y], foot[:z], amount) } unless motion.airborne
+    end
+
+    def trigger_blast()
+        center = aim_point()
+
+        @destruction.blast(center, BLAST_RADIUS)
+        @effects.explosion(center, BLAST_RADIUS)
+
+        position = @mecha.position
+
+        distance = Math.hypot(center[0] - position.x, center[2] - position.z)
+
+        add_trauma(0.9 * [ 1 - distance / 80, 0.15 ].max)
+    end
+
+    # What the screen centre looks at (structures, rocks, ground; not the mecha).
+    # Falls back to a point ahead of the mecha when the ray hits nothing.
+    def aim_point()
+        @raycaster ||= Three::Raycaster.new()
+
+        @raycaster.far = BLAST_RANGE
+        @raycaster.setFromCamera(Three::Vector2.new(0, 0), @camera)
+
+        hits = @raycaster.intersectObjects([ @destruction.mesh, @terrain.mesh ] + @scenery.meshes, false)
+
+        hit = hits.find { |candidate| candidate.distance > BLAST_MIN_RANGE }
+
+        if hit
+            point = hit.point
+            direction = @raycaster.ray.direction
+
+            # Step back out of the surface, so the blast sits in front of it.
+            return [ point.x - direction.x * 1.5, point.y - direction.y * 1.5 + 1, point.z - direction.z * 1.5 ]
+        end
+
+        motion = @mecha.motion
+
+        x = motion.x + motion.forward_x * BLAST_DISTANCE
+        z = motion.z + motion.forward_z * BLAST_DISTANCE
+
+        [ x, @terrain.height_at(x, z) + BLAST_HEIGHT, z ]
     end
 
     def add_trauma(amount)
@@ -355,8 +422,11 @@ class Game
 
         @post.render(dt)
 
-        @debug.update(delta, @time)
+        @debug.update(delta, @time, [
+            "detriti #{@destruction.debris_count}   intatti #{@destruction.intact_count}   fuochi #{@effects.fire_count}   foschia #{(@effects.haze * 100).round}%"
+        ])
     end
 end
 
-Game.new.start
+# Physics is WebAssembly and initialises asynchronously.
+%x{ window.physicsReady.then(function() { #{Game.new.start} }) }

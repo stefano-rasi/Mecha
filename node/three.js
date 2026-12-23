@@ -9,6 +9,8 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 
+import RAPIER from '@dimforge/rapier3d-compat';
+
 window.THREE = {
     ...THREE,
     Sky,
@@ -20,3 +22,7 @@ window.THREE = {
     OutputPass,
     ShaderPass
 };
+
+// Physics (WebAssembly): the game starts once this promise resolves.
+window.RAPIER = RAPIER;
+window.physicsReady = RAPIER.init();
