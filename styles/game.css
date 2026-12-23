@@ -17,8 +17,6 @@ body {
 
     position: absolute;
 
-    text-shadow: 0 0 4px black;
-
     pointer-events: none;
 }
 
