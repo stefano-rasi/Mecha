@@ -1,0 +1,58 @@
+GEM
+  remote: https://rubygems.org/
+  specs:
+    ast (2.4.3)
+    base64 (0.3.0)
+    logger (1.7.0)
+    mustermann (3.1.1)
+    opal (1.8.3)
+      ast (>= 2.3.0)
+      base64 (>= 0.2.0)
+      parser (~> 3.0, >= 3.0.3.2)
+    parser (3.3.14.0)
+      ast (~> 2.4.1)
+      racc
+    racc (1.8.1)
+    rack (3.2.9)
+    rack-protection (4.2.2)
+      base64 (>= 0.1.0)
+      logger (>= 1.6.0)
+      rack (>= 3.0.0, < 4)
+    rack-session (2.1.2)
+      base64 (>= 0.1.0)
+      rack (>= 3.0.0)
+    rackup (2.3.1)
+      rack (>= 3)
+    rake (13.4.2)
+    sinatra (4.2.2)
+      logger (>= 1.6.0)
+      mustermann (~> 3.0)
+      rack (>= 3.0.0, < 4)
+      rack-protection (= 4.2.2)
+      rack-session (>= 2.0.0, < 3)
+      tilt (~> 2.0)
+    slim (5.2.2)
+      temple (~> 0.10.0)
+      tilt (>= 2.1.0)
+    temple (0.10.7)
+    tilt (2.10.0)
+    webrick (1.9.2)
+
+PLATFORMS
+  arm64-darwin
+  ruby
+  x64-mingw-ucrt
+  x86_64-darwin
+  x86_64-linux
+
+DEPENDENCIES
+  base64
+  opal (~> 1.8)
+  rackup (~> 2.2)
+  rake (~> 13.2)
+  sinatra (~> 4.1)
+  slim (~> 5.2)
+  webrick (~> 1.9)
+
+BUNDLED WITH
+   2.6.9

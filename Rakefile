@@ -15,9 +15,9 @@ namespace :node do
 end
 
 task :start, [:port] => 'node:build' do |task, arguments|
-    port = arguments.fetch(:port, '4567')
+    port = arguments.fetch(:port, '12080')
 
-    ruby 'app.rb', '-p', port
+    ruby 'app.rb', '-p', port, '-o', '127.0.0.1'
 end
 
 task default: 'node:build'
