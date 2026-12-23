@@ -5,12 +5,16 @@ require 'lib/js/window'
 require 'lib/js/console'
 require 'lib/js/document'
 
+require_relative 'height_fog'
+require_relative 'time_of_day'
+require_relative 'terrain'
+require_relative 'scenery'
+require_relative 'atmosphere'
+require_relative 'post_processing'
+require_relative 'debug_overlay'
 require_relative 'mecha'
 
 class Game
-    SKY_COLOR = Three::Color.new('hsl(210, 40%, 75%)')
-    GROUND_COLOR = Three::Color.new('hsl(90, 15%, 45%)')
-
     CAMERA_HEIGHT = 9
     CAMERA_DISTANCE = 16
     CAMERA_LOOK_HEIGHT = 5
@@ -27,6 +31,11 @@ class Game
     MOUSE_SENSITIVITY = 0.005
     WHEEL_SENSITIVITY = 0.001
 
+    CAMERA_GROUND_CLEARANCE = 1.5
+
+    # Game hours per real second while time flows (T).
+    TIME_SPEED = 0.1
+
     def start()
         @keys = {}
 
@@ -35,15 +44,26 @@ class Game
         @camera_pitch = CAMERA_PITCH
         @camera_radius = CAMERA_RADIUS
 
+        HeightFog.install()
+
         create_renderer()
         create_scene()
         create_camera()
-        create_lights()
-        create_ground()
+        create_world()
 
         @mecha = Mecha.new
 
         @scene.add(@mecha.root)
+
+        @time = TimeOfDay.new
+        @atmosphere = Atmosphere.new(@renderer, @scene, @camera)
+
+        (@terrain.materials + @scenery.materials + Mecha::MATERIALS).each do |material|
+            @atmosphere.setup_material(material)
+        end
+
+        @post = PostProcessing.new(@renderer, @scene, @camera)
+        @debug = DebugOverlay.new(@renderer)
 
         @clock = Three::Clock.new()
 
@@ -56,80 +76,41 @@ class Game
     end
 
     def create_renderer()
-        @renderer = Three::WebGLRenderer.new({ antialias: true })
+        # Antialiasing happens in the post-processing target (MSAA).
+        @renderer = Three::WebGLRenderer.new({ antialias: false, powerPreference: 'high-performance' })
 
-        @renderer.setPixelRatio(Window.devicePixelRatio)
+        @renderer.setPixelRatio([ Window.devicePixelRatio, 2 ].min)
         @renderer.setSize(Window.innerWidth, Window.innerHeight)
 
+        @renderer.toneMapping = Three[:ACESFilmicToneMapping]
+
         @renderer.shadowMap.enabled = true
+        @renderer.shadowMap.type = Three[:PCFSoftShadowMap]
+
+        # Reset once per frame, so the overlay counts every pass.
+        @renderer.info.autoReset = false
 
         Document.body.appendChild(@renderer.domElement)
     end
 
     def create_scene()
         @scene = Three::Scene.new()
-
-        @scene.background = SKY_COLOR
-        @scene.fog = Three::Fog.new(SKY_COLOR, 60, 220)
     end
 
     def create_camera()
-        @camera = Three::PerspectiveCamera.new(50, Window.innerWidth / Window.innerHeight, 0.1, 1000)
+        @camera = Three::PerspectiveCamera.new(50, Window.innerWidth / Window.innerHeight, 0.1, 5000)
 
         @camera.position.set(0, CAMERA_HEIGHT, -CAMERA_DISTANCE)
     end
 
-    def create_lights()
-        @scene.add(Three::HemisphereLight.new('white', GROUND_COLOR, 1.2))
+    def create_world()
+        @terrain = Terrain.new
 
-        @sun = Three::DirectionalLight.new('white', 2.5)
+        @scene.add(@terrain.mesh)
 
-        @sun.castShadow = true
+        @scenery = Scenery.new(@terrain)
 
-        @sun.shadow.mapSize.set(2048, 2048)
-
-        shadow_camera = @sun.shadow.camera
-
-        shadow_camera.left = -20
-        shadow_camera.right = 20
-        shadow_camera.top = 20
-        shadow_camera.bottom = -20
-
-        @scene.add(@sun)
-        @scene.add(@sun.target)
-    end
-
-    def create_ground()
-        ground = Three::Mesh.new(
-            Three::PlaneGeometry.new(1000, 1000),
-            Three::MeshStandardMaterial.new({ color: GROUND_COLOR, roughness: 1 })
-        )
-
-        ground.rotation.x = -Math::PI / 2
-        ground.receiveShadow = true
-
-        @scene.add(ground)
-
-        grid = Three::GridHelper.new(1000, 200, 'hsl(90, 10%, 35%)', 'hsl(90, 10%, 38%)')
-
-        grid.position.y = 0.01
-
-        @scene.add(grid)
-
-        material = Three::MeshStandardMaterial.new({ color: 'hsl(30, 10%, 65%)' })
-
-        60.times do
-            height = 2 + rand * 10
-
-            pillar = Three::Mesh.new(Three::BoxGeometry.new(1.5, height, 1.5), material)
-
-            pillar.position.set((rand - 0.5) * 300, height / 2, (rand - 0.5) * 300)
-
-            pillar.castShadow = true
-            pillar.receiveShadow = true
-
-            @scene.add(pillar)
-        end
+        @scenery.meshes.each { |mesh| @scene.add(mesh) }
     end
 
     def listen_to_mouse()
@@ -164,7 +145,11 @@ class Game
 
     def listen_to_keyboard()
         Window.addEventListener('keydown') do |event|
-            @keys[Native(event).code] = true
+            event = Native(event)
+
+            pressed_once(event) unless event.repeat
+
+            @keys[event.code] = true
         end
 
         Window.addEventListener('keyup') do |event|
@@ -179,6 +164,23 @@ class Game
             @camera.updateProjectionMatrix()
 
             @renderer.setSize(Window.innerWidth, Window.innerHeight)
+
+            @post.resize(Window.innerWidth, Window.innerHeight)
+            @atmosphere.resize()
+        end
+    end
+
+    def pressed_once(event)
+        code = event.code
+
+        if TimeOfDay::PRESETS.key?(code)
+            @time.apply_preset(code)
+        elsif code == 'KeyT'
+            @time.flowing = !@time.flowing
+        elsif code == 'F3'
+            event.preventDefault()
+
+            @debug.toggle()
         end
     end
 
@@ -200,8 +202,15 @@ class Game
 
         @mecha.update(dt, forward, turn, run && forward > 0)
 
+        position = @mecha.position
+
+        position.y = @terrain.height_at(position.x, position.z)
+
+        @time.advance(dt * TIME_SPEED) if @time.flowing
+
         follow_camera(dt)
-        follow_sun()
+
+        @post.apply(@atmosphere.update(@time))
     end
 
     def follow_camera(dt)
@@ -215,20 +224,14 @@ class Game
 
         look_y = position.y + CAMERA_LOOK_HEIGHT
 
-        @camera.position.set(
-            position.x - Math.sin(yaw) * horizontal,
-            [look_y + Math.sin(@camera_pitch) * @camera_radius, 0.5].max,
-            position.z - Math.cos(yaw) * horizontal
-        )
+        x = position.x - Math.sin(yaw) * horizontal
+        z = position.z - Math.cos(yaw) * horizontal
+
+        ground = @terrain.height_at(x, z) + CAMERA_GROUND_CLEARANCE
+
+        @camera.position.set(x, [look_y + Math.sin(@camera_pitch) * @camera_radius, ground].max, z)
 
         @camera.lookAt(position.x, look_y, position.z)
-    end
-
-    def follow_sun()
-        position = @mecha.position
-
-        @sun.position.set(position.x - 12, 30, position.z - 18)
-        @sun.target.position.set(position.x, 0, position.z)
     end
 
     def render()
@@ -236,9 +239,16 @@ class Game
             render
         end
 
-        update([@clock.getDelta(), 0.1].min)
+        delta = @clock.getDelta()
+        dt = [delta, 0.1].min
 
-        @renderer.render(@scene, @camera)
+        @renderer.info.reset()
+
+        update(dt)
+
+        @post.render(dt)
+
+        @debug.update(delta, @time)
     end
 end
 

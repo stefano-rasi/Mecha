@@ -29,7 +29,7 @@ Rules:
 
 | Component | Version | License | Notes |
 |---|---|---|---|
-| three.js | 0.170.0 | MIT | Bundled into `public/three.js` |
+| three.js | 0.170.0 | MIT | Bundled into `public/three.js`, including the add-ons Sky, CSM, EffectComposer, RenderPass, GTAOPass, UnrealBloomPass, OutputPass, ShaderPass (same package and license) |
 | webpack runtime | 5.x | MIT | Small runtime emitted into the bundle |
 | Opal runtime and corelib | 1.8.3 | MIT | Compiled into `/game.js` together with our code |
 

@@ -8,6 +8,11 @@ module Three
         ThreeClass.new(name)
     end
 
+    # Plain values exported by three.js (constants such as AgXToneMapping).
+    def self.[](name)
+        $$[:THREE][name]
+    end
+
     class ThreeClass
         def initialize(name)
             @name = name

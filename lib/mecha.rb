@@ -10,6 +10,8 @@ class Mecha
     ARMOR = Three::MeshStandardMaterial.new({ color: 'hsl(40, 30%, 92%)', roughness: 0.4, metalness: 0.2 })
     FRAME = Three::MeshStandardMaterial.new({ color: 'hsl(220, 10%, 22%)', roughness: 0.7, metalness: 0.5 })
 
+    MATERIALS = [ EYE, TRIM, ARMOR, FRAME ]
+
     RUN_SPEED = 14
     WALK_SPEED = 6
     TURN_SPEED = 1.8
