@@ -31,6 +31,13 @@ class Locomotion
     attr_reader :x, :y, :z, :yaw, :velocity, :acceleration, :feet,
                 :airborne, :vertical_speed, :land_lag, :dash_amount, :dash_direction
 
+    # Optional: callable (x, y, z, dx, dz) -> [dx, dz] that slides a move along obstacles.
+    attr_writer :collision
+
+    # Optional: callable (x, z, ground) -> height of what a foot stands on there
+    # (rocks, ruins); defaults to the terrain. The body itself follows the terrain.
+    attr_writer :footing
+
     def initialize()
         @x = 0
         @y = 0
@@ -57,7 +64,7 @@ class Locomotion
     end
 
     # input: forward (-1..1), turn (-1..1), run, jump, dash (the last two true only on the press frame).
-    # Returns events: [:footstep, x, y, z, strength], [:land, strength], [:jump], [:dash, direction].
+    # Returns events: [:footstep, x, y, z, strength], [:land, strength], [:jump], [:dash, direction], [:bump, strength].
     def update(dt, input, terrain)
         events = []
 
@@ -134,8 +141,41 @@ class Locomotion
         @dash_amount = dash.abs / DASH_SPEED
         @velocity = @speed + dash
 
-        @x += forward_x * @velocity * dt
-        @z += forward_z * @velocity * dt
+        dx = forward_x * @velocity * dt
+        dz = forward_z * @velocity * dt
+
+        dx, dz = collide(dx, dz, dt, events) if @collision && dt > 0
+
+        @x += dx
+        @z += dz
+    end
+
+    # Slides the move along obstacles; speed can't build up against a wall,
+    # and hitting one during a dash ends the dash with a bump.
+    def collide(dx, dz, dt, events)
+        wanted = Math.hypot(dx, dz)
+
+        return [ dx, dz ] if wanted < 0.00001
+
+        moved_x, moved_z = @collision.call(@x, @y, @z, dx, dz)
+
+        ratio = Math.hypot(moved_x, moved_z) / wanted
+
+        return [ moved_x, moved_z ] if ratio > 0.95
+
+        along = (moved_x * forward_x + moved_z * forward_z) / dt
+
+        if @dash_amount > 0.15 && ratio < 0.5
+            events << [ :bump, @dash_amount ]
+
+            @dash_timer = 0
+            @dash_amount = 0
+        end
+
+        @speed = @speed > 0 ? [ @speed, [ along, 0 ].max ].min : [ @speed, [ along, 0 ].min ].max
+        @velocity = along
+
+        [ moved_x, moved_z ]
     end
 
     def vertical(dt, input, terrain, events)
@@ -190,7 +230,7 @@ class Locomotion
 
             foot[:x] = hx
             foot[:z] = hz
-            foot[:y] = terrain.height_at(hx, hz)
+            foot[:y] = surface(terrain, hx, hz)
             foot[:swing] = false
             foot[:skating] = false
         end
@@ -225,7 +265,7 @@ class Locomotion
             if skating
                 foot[:x] = hx + forward_x * @velocity * 0.04
                 foot[:z] = hz + forward_z * @velocity * 0.04
-                foot[:y] = terrain.height_at(foot[:x], foot[:z]) + 0.12
+                foot[:y] = surface(terrain, foot[:x], foot[:z]) + 0.12
                 foot[:swing] = false
                 foot[:skating] = true
 
@@ -234,7 +274,7 @@ class Locomotion
 
             if foot[:skating]
                 foot[:skating] = false
-                foot[:y] = terrain.height_at(foot[:x], foot[:z])
+                foot[:y] = surface(terrain, foot[:x], foot[:z])
             end
 
             if foot[:swing]
@@ -263,7 +303,7 @@ class Locomotion
 
         target_x = hx + forward_x * reach
         target_z = hz + forward_z * reach
-        target_y = terrain.height_at(target_x, target_z)
+        target_y = surface(terrain, target_x, target_z)
 
         from = foot[:from]
 
@@ -279,6 +319,12 @@ class Locomotion
         strength = 0.35 + 0.65 * (@velocity.abs / RUN_SPEED).clamp(0, 1)
 
         events << [ :footstep, foot[:x], foot[:y], foot[:z], strength ]
+    end
+
+    def surface(terrain, x, z)
+        ground = terrain.height_at(x, z)
+
+        @footing ? @footing.call(x, z, ground) : ground
     end
 
     def approach(value, target, step)

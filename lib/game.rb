@@ -35,6 +35,10 @@ class Game
     WHEEL_SENSITIVITY = 0.001
 
     CAMERA_GROUND_CLEARANCE = 1.5
+
+    # Obstacles between mecha and camera pull it in at once; it eases back out.
+    CAMERA_OBSTACLE_MARGIN = 0.8
+    CAMERA_RECOVERY = 12
     CAMERA_FOV = 50
     CAMERA_DASH_FOV = 7
 
@@ -62,6 +66,7 @@ class Game
         @camera_pitch = CAMERA_PITCH
         @camera_radius = CAMERA_RADIUS
         @camera_focus_y = 0
+        @camera_distance = CAMERA_RADIUS
         @trauma = 0
         @shake_time = 0
         @pressed = {}
@@ -76,7 +81,12 @@ class Game
         @physics = Physics.new(@terrain)
         @destruction = Destruction.new(@scene, @terrain, @physics)
 
+        @scenery.add_colliders(@physics)
+
         @mecha = Mecha.new
+
+        @mecha.motion.collision = lambda { |x, y, z, dx, dz| @physics.resolve_mecha(x, y, z, dx, dz) }
+        @mecha.motion.footing = lambda { |x, z, ground| @physics.surface_height(x, z, ground) }
 
         @scene.add(@mecha.root)
 
@@ -293,6 +303,10 @@ class Game
                 add_trauma(0.15)
             when :dash
                 add_trauma(0.2)
+            when :bump
+                @effects.landing(motion.x + motion.forward_x * 2, motion.y, motion.z + motion.forward_z * 2, 0.5 * event[1])
+
+                add_trauma(0.45 * event[1])
             end
         end
     end
@@ -373,15 +387,34 @@ class Game
 
         x = position.x - Math.sin(yaw) * horizontal
         z = position.z - Math.cos(yaw) * horizontal
+        y = look_y + Math.sin(@camera_pitch) * @camera_radius
+
+        x, y, z = avoid_obstacles(dt, [ position.x, look_y, position.z ], [ x, y, z ])
 
         ground = @terrain.height_at(x, z) + CAMERA_GROUND_CLEARANCE
 
-        @camera.position.set(x, [look_y + Math.sin(@camera_pitch) * @camera_radius, ground].max, z)
+        @camera.position.set(x, [ y, ground ].max, z)
 
         @camera.lookAt(position.x, look_y, position.z)
 
         shake(dt)
         kick_fov(dt)
+    end
+
+    # Keeps rocks, ruins and structures from coming between the camera and the mecha.
+    def avoid_obstacles(dt, target, desired)
+        full = @camera_radius
+        free = [ @physics.clearance(target, desired) - CAMERA_OBSTACLE_MARGIN, CAMERA_MIN_RADIUS * 0.5 ].max
+
+        if free < @camera_distance
+            @camera_distance = free
+        else
+            @camera_distance = [ @camera_distance + CAMERA_RECOVERY * dt, free, full ].min
+        end
+
+        t = full > 0 ? @camera_distance / full : 1
+
+        [ 0, 1, 2 ].map { |i| target[i] + (desired[i] - target[i]) * t }
     end
 
     def shake(dt)
@@ -423,7 +456,8 @@ class Game
         @post.render(dt)
 
         @debug.update(delta, @time, [
-            "detriti #{@destruction.debris_count}   intatti #{@destruction.intact_count}   fuochi #{@effects.fire_count}   foschia #{(@effects.haze * 100).round}%"
+            "detriti #{@destruction.debris_count}   intatti #{@destruction.intact_count}   fuochi #{@effects.fire_count}   foschia #{(@effects.haze * 100).round}%",
+            "posizione #{@mecha.position.x.round(1)}, #{@mecha.position.z.round(1)}"
         ])
     end
 end
