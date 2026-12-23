@@ -12,6 +12,7 @@ require_relative 'scenery'
 require_relative 'atmosphere'
 require_relative 'post_processing'
 require_relative 'debug_overlay'
+require_relative 'effects'
 require_relative 'mecha'
 
 class Game
@@ -32,6 +33,13 @@ class Game
     WHEEL_SENSITIVITY = 0.001
 
     CAMERA_GROUND_CLEARANCE = 1.5
+    CAMERA_FOV = 50
+    CAMERA_DASH_FOV = 7
+
+    # Camera shake: trauma (0..1) decays per second; offset in metres at full trauma.
+    SHAKE_DECAY = 1.6
+    SHAKE_OFFSET = 0.6
+    SHAKE_FREQUENCY = 18
 
     # Game hours per real second while time flows (T).
     TIME_SPEED = 0.1
@@ -43,6 +51,10 @@ class Game
         @camera_offset = 0
         @camera_pitch = CAMERA_PITCH
         @camera_radius = CAMERA_RADIUS
+        @camera_focus_y = 0
+        @trauma = 0
+        @shake_time = 0
+        @pressed = {}
 
         HeightFog.install()
 
@@ -64,6 +76,9 @@ class Game
 
         @post = PostProcessing.new(@renderer, @scene, @camera)
         @debug = DebugOverlay.new(@renderer)
+        @effects = Effects.new(@scene)
+
+        resize_effects()
 
         @clock = Three::Clock.new()
 
@@ -98,7 +113,7 @@ class Game
     end
 
     def create_camera()
-        @camera = Three::PerspectiveCamera.new(50, Window.innerWidth / Window.innerHeight, 0.1, 5000)
+        @camera = Three::PerspectiveCamera.new(CAMERA_FOV, Window.innerWidth / Window.innerHeight, 0.1, 5000)
 
         @camera.position.set(0, CAMERA_HEIGHT, -CAMERA_DISTANCE)
     end
@@ -167,7 +182,13 @@ class Game
 
             @post.resize(Window.innerWidth, Window.innerHeight)
             @atmosphere.resize()
+
+            resize_effects()
         end
+    end
+
+    def resize_effects()
+        @effects.resize(Window.innerHeight * @renderer.getPixelRatio(), CAMERA_FOV)
     end
 
     def pressed_once(event)
@@ -181,6 +202,10 @@ class Game
             event.preventDefault()
 
             @debug.toggle()
+        elsif code == 'Space' || code == 'KeyE'
+            event.preventDefault()
+
+            @pressed[code] = true
         end
     end
 
@@ -198,19 +223,71 @@ class Game
 
         run = pressed?('ShiftLeft', 'ShiftRight')
 
-        forward *= 0.5 if forward < 0
+        input = {
+            forward: forward,
+            turn: turn,
+            run: run && forward > 0,
+            jump: @pressed['Space'],
+            dash: @pressed['KeyE']
+        }
 
-        @mecha.update(dt, forward, turn, run && forward > 0)
+        @pressed = {}
 
-        position = @mecha.position
+        events = @mecha.update(dt, input, @terrain)
 
-        position.y = @terrain.height_at(position.x, position.z)
+        handle_events(events)
+        boost_effects()
 
         @time.advance(dt * TIME_SPEED) if @time.flowing
 
         follow_camera(dt)
 
-        @post.apply(@atmosphere.update(@time))
+        sample = @atmosphere.update(@time)
+
+        @post.apply(sample)
+        @effects.update(dt, sample)
+    end
+
+    def handle_events(events)
+        motion = @mecha.motion
+
+        events.each do |event|
+            case event[0]
+            when :footstep
+                @effects.footstep(event[1], event[2], event[3], event[4])
+
+                add_trauma(0.06 + 0.1 * event[4])
+            when :land
+                @effects.landing(motion.x, motion.y, motion.z, event[1])
+
+                add_trauma(0.35 * event[1])
+            when :jump
+                @effects.jump(motion.feet)
+
+                add_trauma(0.15)
+            when :dash
+                add_trauma(0.2)
+            end
+        end
+    end
+
+    # Exhaust from the back while dashing, skid dust from the feet.
+    def boost_effects()
+        motion = @mecha.motion
+
+        amount = motion.dash_amount
+
+        return if amount < 0.05
+
+        direction = [ -motion.forward_x * motion.dash_direction, -0.25, -motion.forward_z * motion.dash_direction ]
+
+        @mecha.nozzles.each { |nozzle| @effects.thrust(nozzle, direction, amount) }
+
+        motion.feet.each { |foot| @effects.skid(foot[:x], foot[:y], foot[:z], amount) } unless motion.airborne
+    end
+
+    def add_trauma(amount)
+        @trauma = [ @trauma + amount, 1 ].min
     end
 
     def follow_camera(dt)
@@ -222,7 +299,10 @@ class Game
 
         horizontal = Math.cos(@camera_pitch) * @camera_radius
 
-        look_y = position.y + CAMERA_LOOK_HEIGHT
+        # The camera follows height changes with a lag, so jumps and landings feel heavy.
+        @camera_focus_y += (position.y - @camera_focus_y) * [ dt * 5, 1 ].min
+
+        look_y = @camera_focus_y + CAMERA_LOOK_HEIGHT
 
         x = position.x - Math.sin(yaw) * horizontal
         z = position.z - Math.cos(yaw) * horizontal
@@ -232,6 +312,33 @@ class Game
         @camera.position.set(x, [look_y + Math.sin(@camera_pitch) * @camera_radius, ground].max, z)
 
         @camera.lookAt(position.x, look_y, position.z)
+
+        shake(dt)
+        kick_fov(dt)
+    end
+
+    def shake(dt)
+        @trauma = [ @trauma - SHAKE_DECAY * dt, 0 ].max
+        @shake_time += dt
+
+        return if @trauma <= 0
+
+        amount = @trauma * @trauma * SHAKE_OFFSET
+        time = @shake_time * SHAKE_FREQUENCY
+
+        @camera.position.x += Noise.value(time, 1.3) * amount
+        @camera.position.y += Noise.value(time, 7.1) * amount
+        @camera.position.z += Noise.value(time, 3.7) * amount * 0.5
+    end
+
+    def kick_fov(dt)
+        target = CAMERA_FOV + CAMERA_DASH_FOV * @mecha.motion.dash_amount
+
+        return if (@camera.fov - target).abs < 0.01
+
+        @camera.fov += (target - @camera.fov) * [ dt * 8, 1 ].min
+
+        @camera.updateProjectionMatrix()
     end
 
     def render()
