@@ -144,10 +144,12 @@ class Mecha
 
             hinge.rotation.y = angle
 
-            plate = box(hinge, width, 1.8, 0.08, ARMOR, 0, -0.9, 0.05)
-            plate.rotation.x = 0.18
+            flare = group(hinge)
 
-            box(hinge, width, 0.12, 0.1, TRIM, 0, -1.75, 0.2)
+            flare.rotation.x = -0.18
+
+            box(flare, width, 1.8, 0.08, ARMOR, 0, -0.9, 0.05)
+            box(flare, width, 0.12, 0.1, TRIM, 0, -1.75, 0.1)
         end
     end
 
