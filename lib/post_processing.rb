@@ -72,6 +72,8 @@ class PostProcessing
     }
 
     def initialize(renderer, scene, camera)
+        @renderer = renderer
+
         width = Window.innerWidth
         height = Window.innerHeight
         ratio = renderer.getPixelRatio()
@@ -104,6 +106,34 @@ class PostProcessing
         @composer.addPass(@grade)
 
         resize(width, height)
+    end
+
+    LENS = { uVignette: 0.35, uGrain: 0.035, uAberration: 0.006 }
+
+    # Debug switches: :bloom, :ambient_occlusion, :lens.
+    def enable(name, flag)
+        case name
+        when :bloom then @bloom.enabled = flag
+        when :ambient_occlusion then @ambient_occlusion.enabled = flag
+        when :lens
+            LENS.each { |uniform, value| @grade_uniforms[uniform].value = flag ? value : 0 }
+        end
+    end
+
+    def enabled?(name)
+        case name
+        when :bloom then @bloom.enabled
+        when :ambient_occlusion then @ambient_occlusion.enabled
+        when :lens then @grade_uniforms[:uGrain].value > 0
+        end
+    end
+
+    # Rendering resolution relative to CSS pixels.
+    def pixel_ratio=(ratio)
+        @renderer.setPixelRatio(ratio)
+        @composer.setPixelRatio(ratio)
+
+        resize(Window.innerWidth, Window.innerHeight)
     end
 
     def apply(sample)

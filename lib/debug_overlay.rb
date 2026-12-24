@@ -14,13 +14,15 @@ class DebugOverlay
         @elapsed = 0
     end
 
+    attr_reader :visible
+
     def toggle()
         @visible = !@visible
 
         @element.style.display = @visible ? 'block' : 'none'
     end
 
-    def update(dt, time)
+    def update(dt, time, extra = [])
         @frames += 1
         @elapsed += dt
 
@@ -40,6 +42,6 @@ class DebugOverlay
             "FPS #{fps.round}   draw call #{info.calls}   triangoli #{(info.triangles / 1000).round}k",
             "ora #{format('%02d:%02d', hours, minutes)}   nuvole #{(time.cloudiness * 100).round}%   tempo #{time.flowing ? 'scorre' : 'fermo'}",
             "preset #{time.preset || '-'}"
-        ].join("\n")
+        ].concat(extra).join("\n")
     end
 end

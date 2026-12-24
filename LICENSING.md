@@ -32,6 +32,7 @@ Rules:
 | three.js | 0.170.0 | MIT | Bundled into `public/three.js`, including the add-ons Sky, CSM, EffectComposer, RenderPass, GTAOPass, UnrealBloomPass, OutputPass, ShaderPass (same package and license) |
 | webpack runtime | 5.x | MIT | Small runtime emitted into the bundle |
 | Opal runtime and corelib | 1.8.3 | MIT | Compiled into `/game.js` together with our code |
+| Rapier physics (`@dimforge/rapier3d-compat`) | 0.21.0 | Apache-2.0 | Bundled into `public/three.js` (WebAssembly inlined); no dependencies. Apache-2.0 requires shipping its license text (no NOTICE file in the package) |
 
 ### Server and build (not shipped while the game is a hosted web game)
 
@@ -57,7 +58,7 @@ If the server ever ships to players, for example in a desktop build, its gems mo
 2. **The project has no license of its own yet.** The repository is public but has no `LICENSE` file, so by default all rights are reserved and nobody else may reuse it. Before any commercial use, the contributors should agree in writing on who owns the code and assets and under what terms, and then add a `LICENSE` file.
 3. **Notice-only licenses.** MIT, BSD and Apache-2.0 allow commercial closed distribution but require their copyright notice to ship with the game. This policy accepts them, since no browser 3D engine is available without them. The project owner still has to confirm this.
 4. **Third-party notices.** Before any public build, add a notices file (or an in-game credits screen) with the license texts of everything in the "ships" table.
-5. **HUD and typography.** The HUD is meant to feel like a technical control-room interface. It must be an original design: no code, assets, names or marks copied from existing UI kits or franchises. Japanese and other display fonts must be OFL or commercially licensed for embedding. For example, Noto Sans JP and other Noto fonts are OFL.
+5. **HUD and typography.** The first HUD (2026-12-24) bundles no fonts: it names system fonts (Bahnschrift, Yu Mincho, Consolas) with generic fallbacks, so nothing ships. Any font bundled later needs a license from the policy table. The HUD is meant to feel like a technical control-room interface. It must be an original design: no code, assets, names or marks copied from existing UI kits or franchises. Japanese and other display fonts must be OFL or commercially licensed for embedding. For example, Noto Sans JP and other Noto fonts are OFL.
 6. **Reference material.** Screenshots and clips from other games used for art direction are kept outside the repository and never shipped.
 
 ## Reproducing the inventory

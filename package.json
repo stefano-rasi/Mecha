@@ -3,6 +3,7 @@
   "private": true,
   "description": "Bundle di three.js per il gioco (npx webpack -> static/three.js)",
   "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
     "three": "^0.170.0"
   },
   "devDependencies": {

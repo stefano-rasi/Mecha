@@ -16,6 +16,10 @@ class Atmosphere
     # Rebuild the environment map when the hour moves this much.
     ENVIRONMENT_STEP = 0.1
 
+    # Battle haze (0..1) thickens the fog and pulls it towards a darker smoke tint.
+    HAZE_DENSITY = 1.8
+    HAZE_TINT = [ 0.85, 0.78, 0.72 ]
+
     def initialize(renderer, scene, camera)
         @renderer = renderer
         @scene = scene
@@ -39,8 +43,14 @@ class Atmosphere
         @csm.updateFrustums()
     end
 
-    def update(time)
+    def update(time, haze = 0)
         sample = time.sample()
+
+        sample[:fog_density] *= 1 + HAZE_DENSITY * haze
+        fog = sample[:fog_color]
+        luma = fog[0] * 0.2126 + fog[1] * 0.7152 + fog[2] * 0.0722
+
+        sample[:fog_color] = Noise.mix(fog, HAZE_TINT.map { |value| value * luma }, 0.5 * haze)
 
         position = @camera.position
 

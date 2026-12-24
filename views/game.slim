@@ -1,12 +1,259 @@
 doctype html
 
+meta charset="utf-8"
+
 title Mecha
 
 link rel="stylesheet" href="/styles/game.css"
+link rel="stylesheet" href="/styles/hud.css"
 
 #loading Caricamento modello…
 
 #debug
+
+#hud
+  .hud-top
+    .hud-title
+      span.jp 機体状況
+      span.code FRAME MR-08
+      span.state ACTIVE
+    .hud-chips
+      span.chip data-status="standby" STANDBY
+      span.chip data-status="move" MOVE
+      span.chip data-status="boost" BOOST
+      span.chip data-status="airborne" AIRBORNE
+      span.chip data-status="attack" ATTACK
+      span.chip data-status="parry" PARRY
+      span.chip data-status="evade" EVADE
+      span.chip.alarm data-status="impact" IMPACT
+
+  .panel.hud-frame
+    .panel-head
+      span.label ARMOR
+      span.jp 装甲
+    .big
+      span.green#hud-armor 100
+      span.unit %
+    .row
+      span.label BOOST
+      span.jp 推進
+      span.value#hud-boost-state READY
+    .bar
+      .fill#hud-boost
+    .row
+      span.label POSTURE
+      span.jp 体勢
+    .bar.posture
+      .fill#hud-posture
+    .cells
+      .cell
+        span.label SPEED
+        span.jp 速度
+        span.value#hud-speed 0
+        span.unit km/h
+      .cell
+        span.label ALT
+        span.jp 高度
+        span.value#hud-altitude 0.0
+        span.unit m
+
+  .panel.hud-env
+    .panel-head
+      span.label ENV
+      span.jp 環境
+    .clock#hud-clock 00:00
+    .cells
+      .cell
+        span.label CLOUD
+        span.jp 雲量
+        span.value#hud-cloud 0
+        span.unit %
+      .cell
+        span.label HAZE
+        span.jp 煙霧
+        span.value#hud-haze 0
+        span.unit %
+      .cell
+        span.label FIRES
+        span.jp 火災
+        span.value.red#hud-fires 0
+      .cell
+        span.label CRATERS
+        span.jp 損傷
+        span.value#hud-craters 0
+
+  #reticle
+    .hex
+
+  #lock-marker
+
+  #hud-target
+    .target-head
+      span.jp 目標
+      span.code#target-name TARGET
+      span.flag STAGGERED
+    .target-bar
+      span.label INTEGRITY
+      .bar.integrity
+        .fill#target-integrity
+    .target-bar
+      span.label POSTURE
+      .bar.posture
+        .fill#target-posture
+
+  #alert
+    .stripes
+    .alert-text
+      span.jp#alert-jp 警告
+      span.code#alert-code ALERT
+    .stripes
+
+  .hud-hint
+    span.key ESC
+    span.code MENU
+    span.jp 管制盤
+
+#menu
+  .menu-head
+    span.jp 管制盤
+    span.code DEBUG CONSOLE
+    span.sub strumenti di prova del prototipo
+    button.close data-action="close" CHIUDI
+
+  .menu-grid
+    section.panel
+      .panel-head
+        span.label TIME · ILLUMINATION
+        span.jp 時刻
+      .buttons
+        button data-action="preset" data-value="Digit1" Mezzogiorno
+        button data-action="preset" data-value="Digit2" Tramonto
+        button data-action="preset" data-value="Digit3" Notte
+        button data-action="preset" data-value="Digit4" Mattino nebbioso
+      label.slider
+        span.name Ora
+        input type="range" min="0" max="24" step="0.05" data-setting="hour"
+        span.value data-display="hour"
+      label.slider
+        span.name Nuvole
+        input type="range" min="0" max="1" step="0.01" data-setting="cloudiness"
+        span.value data-display="cloudiness"
+      label.toggle
+        input type="checkbox" data-setting="flowing"
+        span.name Tempo che scorre
+      label.slider
+        span.name Velocità (ore/s)
+        input type="range" min="0.02" max="2" step="0.02" data-setting="time_speed"
+        span.value data-display="time_speed"
+
+    section.panel
+      .panel-head
+        span.label DESTRUCTION TEST
+        span.jp 破壊
+      .buttons
+        button data-action="blast_aim" Esplosione al centro
+        button data-action="blast_ahead" Esplosione davanti
+        button data-action="barrage" Raffica (6)
+        button data-action="ignite" Incendio al centro
+        button.warn data-action="extinguish" Spegni fuochi e fumo
+      label.slider
+        span.name Raggio (m)
+        input type="range" min="4" max="18" step="0.5" data-setting="blast_radius"
+        span.value data-display="blast_radius"
+      label.toggle
+        input type="checkbox" data-setting="spreading"
+        span.name Propagazione del fuoco
+
+    section.panel
+      .panel-head
+        span.label FRAME
+        span.jp 機体
+      .buttons
+        button data-action="teleport" data-value="start" Punto di partenza
+        button data-action="teleport" data-value="structures" Davanti alle strutture
+        button data-action="teleport" data-value="ruins" Tra le rovine
+      label.toggle
+        input type="checkbox" data-setting="collisions"
+        span.name Collisioni
+
+    section.panel
+      .panel-head
+        span.label RENDER
+        span.jp 描画
+      label.toggle
+        input type="checkbox" data-setting="bloom"
+        span.name Bloom
+      label.toggle
+        input type="checkbox" data-setting="ambient_occlusion"
+        span.name Occlusione ambientale
+      label.toggle
+        input type="checkbox" data-setting="lens"
+        span.name Grana, vignetta, aberrazione
+      label.toggle
+        input type="checkbox" data-setting="hud"
+        span.name HUD
+      label.toggle
+        input type="checkbox" data-setting="overlay"
+        span.name Telemetria (F3)
+      label.slider
+        span.name Risoluzione
+        select data-setting="scale"
+          option value="0.5" 50%
+          option value="0.75" 75%
+          option value="1" 100%
+          option value="1.5" 150%
+          option value="2" 200%
+        span.value data-display="scale"
+
+    section.panel
+      .panel-head
+        span.label SPARRING
+        span.jp 模擬戦
+      .buttons
+        button data-action="sparring_reset" Riposiziona avversario
+        button data-action="break_posture" Rompi guardia
+        button data-action="restore" Ripristina integrità
+      label.toggle
+        input type="checkbox" data-setting="aggressive"
+        span.name L'avversario attacca
+
+    section.panel.controls
+      .panel-head
+        span.label CONTROLS
+        span.jp 操作
+      p.sub Clicca il gioco per catturare il mouse; Esc lo libera. Clicca uno slot e premi un tasto o un pulsante del mouse (Esc annulla, Backspace cancella).
+      #bindings
+      label.slider
+        span.name Sensibilità mouse
+        input type="range" min="0.0005" max="0.008" step="0.0005" data-setting="sensitivity"
+        span.value data-display="sensitivity"
+      label.toggle
+        input type="checkbox" data-setting="invert_y"
+        span.name Inverti asse Y
+      .buttons
+        button.warn data-action="reset_controls" Ripristina predefiniti
+      ul
+        li
+          span.key 1 – 4
+          span ora e meteo (debug)
+        li
+          span.key T
+          span scorrere del tempo (debug)
+        li
+          span.key F3
+          span telemetria
+        li
+          span.key Esc
+          span menu / libera il mouse
+        li
+          span.key Rotella
+          span zoom della camera
+
+  .menu-foot
+    span.dot
+    span.code SYSTEM NOMINAL
+    span.jp 正常
+    span.sub il gioco continua mentre il menu è aperto; i comandi di movimento sono sospesi
 
 script src="/three.js"
 script src="/game.js"
