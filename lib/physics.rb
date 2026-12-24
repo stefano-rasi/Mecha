@@ -135,15 +135,25 @@ class Physics
         @world.removeCollider(collider, true)
     end
 
+    def remove_body(body)
+        @world.removeRigidBody(body)
+    end
+
+    # A dynamic convex hull from local points ([x, y, z, ...]); nil if the hull is degenerate.
+    def dynamic_hull(points, position, quaternion)
+        hull = `#{@rapier}.ColliderDesc.convexHull(new Float32Array(#{points}))`
+
+        return nil if `#{hull} == null`
+
+        body = @world.createRigidBody(dynamic_desc(position, quaternion))
+
+        @world.createCollider(Native(hull).setDensity(2.6).setFriction(0.9).setRestitution(0.05), body)
+
+        body
+    end
+
     def dynamic_cuboid(half, position, quaternion)
-        body = @world.createRigidBody(
-            desc('RigidBodyDesc', 'dynamic')
-                .setTranslation(position[0], position[1], position[2])
-                .setRotation(quaternion.to_n)
-                .setLinearDamping(0.1)
-                .setAngularDamping(0.4)
-                .setCcdEnabled(true)
-        )
+        body = @world.createRigidBody(dynamic_desc(position, quaternion))
 
         collider = desc('ColliderDesc', 'cuboid', half[0], half[1], half[2])
             .setDensity(2.4)
@@ -156,6 +166,15 @@ class Physics
     end
 
     private
+
+    def dynamic_desc(position, quaternion)
+        desc('RigidBodyDesc', 'dynamic')
+            .setTranslation(position[0], position[1], position[2])
+            .setRotation(quaternion.to_n)
+            .setLinearDamping(0.1)
+            .setAngularDamping(0.4)
+            .setCcdEnabled(true)
+    end
 
     # Calls a static Rapier factory (e.g. ColliderDesc.cuboid). Done in raw JS because
     # Opal treats the classes, being plain functions, as Procs.

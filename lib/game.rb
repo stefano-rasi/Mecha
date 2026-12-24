@@ -58,6 +58,9 @@ class Game
     BLAST_HEIGHT = 3
     BLAST_RADIUS = 9
 
+    # Developer shortcut: ?blast=x,z sets off a blast there this long after loading.
+    TEST_BLAST_DELAY = 1.5
+
     def start()
         @keys = {}
 
@@ -82,6 +85,7 @@ class Game
         @destruction = Destruction.new(@scene, @terrain, @physics)
 
         @scenery.add_colliders(@physics)
+        @destruction.attach(@scenery)
 
         @mecha = Mecha.new
 
@@ -258,6 +262,8 @@ class Game
 
         blast = @pressed['KeyX']
 
+        test_blast(dt)
+
         @pressed = {}
 
         events = @mecha.update(dt, input, @terrain)
@@ -326,9 +332,30 @@ class Game
         motion.feet.each { |foot| @effects.skid(foot[:x], foot[:y], foot[:z], amount) } unless motion.airborne
     end
 
-    def trigger_blast()
-        center = aim_point()
+    def test_blast(dt)
+        return if @test_blast == false
 
+        @test_blast ||= begin
+            match = Window.location.search.match(/blast=(-?[\d.]+),(-?[\d.]+)/)
+
+            match ? { x: match[1].to_f, z: match[2].to_f, delay: TEST_BLAST_DELAY } : false
+        end
+
+        return unless @test_blast
+
+        @test_blast[:delay] -= dt
+
+        return if @test_blast[:delay] > 0
+
+        x = @test_blast[:x]
+        z = @test_blast[:z]
+
+        @test_blast = false
+
+        trigger_blast([ x, @terrain.height_at(x, z) + BLAST_HEIGHT, z ])
+    end
+
+    def trigger_blast(center = aim_point())
         @destruction.blast(center, BLAST_RADIUS)
         @effects.explosion(center, BLAST_RADIUS)
 

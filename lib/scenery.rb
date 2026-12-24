@@ -6,6 +6,7 @@ require_relative 'noise'
 
 # Rocks, ruined concrete slabs and distant megastructure pylons.
 # Placeholder shapes that give the lighting something to work on.
+# Rocks and ruin slabs are listed in `records`, so Destruction can shatter them.
 class Scenery
     ROCK_CLUSTERS = 45
     RUIN_SITES = 9
@@ -14,7 +15,7 @@ class Scenery
     # Rocks smaller than this get no collider: the mecha steps over them.
     MIN_SOLID_ROCK = 2.0
 
-    attr_reader :meshes, :materials
+    attr_reader :meshes, :materials, :records, :rock_geometries, :rock_points
 
     def initialize(terrain)
         @terrain = terrain
@@ -22,6 +23,7 @@ class Scenery
         @dummy = Three::Object3D.new()
         @meshes = []
         @colliders = []
+        @records = []
 
         rock = Three::MeshStandardMaterial.new({ color: 'hsl(25, 8%, 33%)', roughness: 0.92, metalness: 0, flatShading: true })
         concrete = Three::MeshStandardMaterial.new({ color: 'hsl(35, 6%, 40%)', roughness: 0.85, metalness: 0 })
@@ -34,17 +36,36 @@ class Scenery
     end
 
     # Static colliders matching the placed shapes (call once, after physics exists).
+    # Each destructible record keeps its collider, so it can be removed later.
     def add_colliders(physics)
-        @colliders.each do |collider|
-            if collider[:hull]
-                physics.static_hull(collider[:hull], collider[:position], collider[:quaternion])
-            else
-                physics.static_cuboid(collider[:half], collider[:position], collider[:quaternion])
-            end
+        @records.each do |record|
+            record[:collider] = add_collider(physics, record[:collider_spec]) if record[:collider_spec]
         end
+
+        @colliders.each { |spec| add_collider(physics, spec) }
+    end
+
+    # Hides a shattered rock or slab (its instance shrinks to nothing).
+    def remove(record)
+        @dummy.position.set(0, -1000, 0)
+        @dummy.scale.set(0, 0, 0)
+        @dummy.updateMatrix()
+
+        record[:mesh].setMatrixAt(record[:index], @dummy.matrix)
+        record[:mesh].instanceMatrix.needsUpdate = true
+
+        record[:destroyed] = true
     end
 
     private
+
+    def add_collider(physics, spec)
+        if spec[:hull]
+            physics.static_hull(spec[:hull], spec[:position], spec[:quaternion])
+        else
+            physics.static_cuboid(spec[:half], spec[:position], spec[:quaternion])
+        end
+    end
 
     def build_rocks(material)
         placements = []
@@ -69,6 +90,9 @@ class Scenery
 
         geometries = [ rock_geometry(1.0), rock_geometry(2.3) ]
 
+        @rock_geometries = geometries
+        @rock_points = geometries.map { |geometry| local_points(geometry) }
+
         geometries.each_with_index do |geometry, index|
             mine = []
 
@@ -77,7 +101,7 @@ class Scenery
             end
 
             mesh = instanced(geometry, material, mine.length, true)
-            points = local_points(geometry)
+            points = @rock_points[index]
 
             mine.each_with_index do |(x, z, size), i|
                 y = @terrain.height_at(x, z) - size * 0.25
@@ -85,11 +109,16 @@ class Scenery
 
                 quaternion = place(mesh, i, [ x, y, z ], [ @random.range(0, 6.3), @random.range(0, 6.3), @random.range(0, 6.3) ], scale)
 
-                next if size < MIN_SOLID_ROCK
+                spec = nil
 
-                hull = (0...points.length).map { |j| points[j] * scale[j % 3] }
+                if size >= MIN_SOLID_ROCK
+                    spec = { hull: (0...points.length).map { |j| points[j] * scale[j % 3] }, position: [ x, y, z ], quaternion: quaternion }
+                end
 
-                @colliders << { hull: hull, position: [ x, y, z ], quaternion: quaternion }
+                @records << {
+                    kind: :rock, mesh: mesh, index: i, geometry: index,
+                    position: [ x, y, z ], quaternion: quaternion, scale: scale, collider_spec: spec
+                }
             end
 
             finish(mesh)
@@ -148,7 +177,11 @@ class Scenery
             quaternion = place(mesh, i, [ x, y, z ], [ @random.range(-0.3, 0.3), @random.range(0, 6.3), @random.range(-0.3, 0.3) ],
                 [ width, height, depth ])
 
-            @colliders << { half: [ width / 2, height / 2, depth / 2 ], position: [ x, y, z ], quaternion: quaternion }
+            @records << {
+                kind: :ruin, mesh: mesh, index: i,
+                position: [ x, y, z ], quaternion: quaternion, scale: [ width, height, depth ],
+                collider_spec: { half: [ width / 2, height / 2, depth / 2 ], position: [ x, y, z ], quaternion: quaternion }
+            }
         end
 
         finish(mesh)
