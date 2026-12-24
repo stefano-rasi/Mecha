@@ -374,7 +374,7 @@ class Game
         @raycaster.far = BLAST_RANGE
         @raycaster.setFromCamera(Three::Vector2.new(0, 0), @camera)
 
-        hits = @raycaster.intersectObjects([ @destruction.mesh, @terrain.mesh ] + @scenery.meshes, false)
+        hits = @raycaster.intersectObjects(@destruction.aim_meshes + [ @terrain.mesh ] + @scenery.meshes, false)
 
         hit = hits.find { |candidate| candidate.distance > BLAST_MIN_RANGE }
 
@@ -484,7 +484,7 @@ class Game
 
         @debug.update(delta, @time, [
             "detriti #{@destruction.debris_count}   intatti #{@destruction.intact_count}   fuochi #{@effects.fire_count}   foschia #{(@effects.haze * 100).round}%",
-            "posizione #{@mecha.position.x.round(1)}, #{@mecha.position.z.round(1)}"
+            "posizione #{@mecha.position.x.round(1)}, #{@mecha.position.z.round(1)}   crateri #{@destruction.craters.count}"
         ])
     end
 end

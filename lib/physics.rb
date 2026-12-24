@@ -135,6 +135,22 @@ class Physics
         @world.removeCollider(collider, true)
     end
 
+    # Rebuilds the terrain colliders of the given [tx, tz] tiles from the current mesh heights.
+    def rebuild_terrain_tiles(terrain, tiles)
+        tiles.each do |tx, tz|
+            key = "#{tx}:#{tz}"
+
+            remove_collider(@terrain_tiles[key]) if @terrain_tiles[key]
+
+            build_tile(terrain, tx, tz)
+        end
+    end
+
+    # A crater patch: ground for debris, like the terrain (outside obstacle queries).
+    def ground_patch(positions, indices)
+        terrain_trimesh(positions, indices)
+    end
+
     def remove_body(body)
         @world.removeRigidBody(body)
     end
@@ -184,19 +200,29 @@ class Physics
         Native(`#{@rapier}[#{klass}][#{factory}].apply(#{@rapier}[#{klass}], #{values})`)
     end
 
-    # The exact render triangles, so debris rests on the visible ground.
-    # Outside the obstacle queries: height comes from the heightmap.
+    # The exact render triangles, so debris rests on the visible ground, split in tiles
+    # so a crater only rebuilds a few. Outside the obstacle queries: height comes from the heightmap.
     def create_terrain(terrain)
-        geometry = terrain.mesh.geometry
+        @terrain_body = fixed_body()
+        @terrain_tiles = {}
 
-        vertices = geometry.attributes.position.array
-        indices = geometry.index.array
+        side = terrain.tiles_per_side
 
-        body = fixed_body()
+        side.times do |tz|
+            side.times { |tx| build_tile(terrain, tx, tz) }
+        end
+    end
 
-        collider = desc('ColliderDesc', 'trimesh', vertices, indices).setFriction(1.0).setCollisionGroups(TERRAIN_GROUPS)
+    def build_tile(terrain, tx, tz)
+        positions, indices = terrain.tile_arrays(tx, tz)
 
-        @world.createCollider(collider, body)
+        @terrain_tiles["#{tx}:#{tz}"] = terrain_trimesh(positions, indices)
+    end
+
+    def terrain_trimesh(positions, indices)
+        shape = `#{@rapier}.ColliderDesc.trimesh(new Float32Array(#{positions}), new Uint32Array(#{indices}))`
+
+        @world.createCollider(Native(shape).setFriction(1.0).setCollisionGroups(TERRAIN_GROUPS), @terrain_body)
     end
 
     def create_mecha()

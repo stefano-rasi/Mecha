@@ -3,6 +3,7 @@ require 'opal'
 require 'lib/js/three'
 
 require_relative 'noise'
+require_relative 'craters'
 
 # Destructible structures made of pre-cut chunks (one instanced mesh for all),
 # plus the rocks and ruin slabs of the scenery, which shatter into fragments.
@@ -34,7 +35,7 @@ class Destruction
     # Above this many moving bodies, the oldest settled ones are frozen in place.
     MAX_ACTIVE = 900
 
-    attr_reader :materials, :mesh
+    attr_reader :materials, :mesh, :craters
 
     def initialize(scene, terrain, physics)
         @scene = scene
@@ -58,7 +59,14 @@ class Destruction
 
         @materials = [ @material, @scorch_material ]
 
+        @craters = Craters.new(scene, terrain, physics)
+
         build()
+    end
+
+    # What a blast can be aimed at, besides terrain and scenery.
+    def aim_meshes
+        [ @mesh ] + @craters.meshes
     end
 
     # Rocks and ruin slabs become destructible; their fragments use the scenery materials.
@@ -109,7 +117,7 @@ class Destruction
         @dirty_colors.uniq.each { |mesh| mesh.instanceColor.needsUpdate = true }
         @dirty_colors = []
 
-        scorch(center, radius * 0.9)
+        mark_ground(center, radius)
 
         loosened
     end
@@ -143,6 +151,18 @@ class Destruction
     end
 
     private
+
+    # Near the ground a blast digs a crater (scorched on its patch); higher up it only scorches.
+    def mark_ground(center, radius)
+        height = center[1] - @terrain.height_at(center[0], center[2])
+        strength = (1 - height / (radius * 1.5)).clamp(0, 1)
+
+        if strength > 0.25
+            @craters.add(center[0], center[2], radius, strength)
+        else
+            scorch(center, radius * 0.9)
+        end
+    end
 
     def build()
         STRUCTURES.each_with_index do |(cx, cz, nx, ny, nz, hollow), structure|
