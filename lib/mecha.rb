@@ -1,3 +1,5 @@
+# backtick_javascript: true
+
 require 'opal'
 
 require 'lib/js/three'
@@ -15,7 +17,7 @@ class Mecha
     ARM_SWING = 0.15
     BOB = 0.03
 
-    attr_reader :root
+    attr_reader :root, :materials
 
     def initialize()
         @root = Three::Group.new()
@@ -28,6 +30,8 @@ class Mecha
         mesh = find_mesh(model)
 
         skinned = Three::SkinnedMesh.new(mesh.geometry, mesh.material)
+
+        @materials = [ mesh.material ]
 
         skinned.castShadow = true
         skinned.receiveShadow = true
