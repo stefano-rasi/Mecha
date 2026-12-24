@@ -123,9 +123,15 @@ class Game
         loading = Document.getElementById('loading')
 
         on_load = proc do |gltf|
-            @mecha.model = Native(gltf).scene
+            skin_loader = Three::FileLoader.new()
 
-            loading.remove()
+            skin_loader.setResponseType('arraybuffer')
+
+            skin_loader.load('/assets/mecha/mecha.skin', proc { |skin|
+                @mecha.load(Native(gltf).scene, skin)
+
+                loading.remove()
+            })
         end
 
         on_progress = proc do |event|
