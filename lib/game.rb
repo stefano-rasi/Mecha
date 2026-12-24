@@ -359,6 +359,10 @@ class Game
         @destruction.blast(center, BLAST_RADIUS)
         @effects.explosion(center, BLAST_RADIUS)
 
+        crater = @destruction.last_crater
+
+        @effects.crater(crater[0], crater[1], crater[2]) if crater
+
         position = @mecha.position
 
         distance = Math.hypot(center[0] - position.x, center[2] - position.z)

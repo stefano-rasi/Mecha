@@ -20,6 +20,9 @@ class Effects
 
     WIND = [ 1.2, 0, 0.6 ]
 
+    EMBER = [ 5, 1.6, 0.3 ]
+    CRATER_SMOKE = [ 0.20, 0.18, 0.17 ]
+
     FIRE_LIGHTS = 4
     MAX_FIRES = 14
     FIRE_LIGHT_INTENSITY = 160
@@ -33,6 +36,7 @@ class Effects
         @glow = Particles.new(scene, 900, true)
 
         @fires = []
+        @smoulders = []
         @haze = 0
         @blast_haze = 0
 
@@ -111,6 +115,18 @@ class Effects
 
             ignite([ x + Math.cos(angle) * distance, nil, z + Math.sin(angle) * distance ], @random.range(25, 45))
         end
+    end
+
+    # A fresh crater: fires on its rim and mounds, and a bowl that smoulders for a long time.
+    def crater(x, z, radius)
+        (2 + @random.range(0, 2).floor).times do
+            angle = @random.range(0, Math::PI * 2)
+            distance = radius * @random.range(1.0, 1.8)
+
+            ignite([ x + Math.cos(angle) * distance, nil, z + Math.sin(angle) * distance ], @random.range(20, 40))
+        end
+
+        @smoulders << { x: x, z: z, radius: radius, age: 0, life: @random.range(70, 120), smoke: 0 }
     end
 
     # A fire at (x, ?, z): the height is filled in by the caller's terrain via ground_at.
@@ -202,6 +218,10 @@ class Effects
 
         @fires = @fires.select { |fire| fire[:age] < fire[:life] }
 
+        @smoulders.each { |smoulder| smoulder_step(smoulder, dt) }
+
+        @smoulders = @smoulders.select { |smoulder| smoulder[:age] < smoulder[:life] }
+
         assign_lights()
 
         @blast_haze = [ @blast_haze - dt * 0.02, 0 ].max
@@ -233,6 +253,33 @@ class Effects
 
         @dust.emit([ x + @random.range(-1, 1), y + 1.5, z + @random.range(-1, 1) ], [ WIND[0], @random.range(2, 3), WIND[2] ],
             { life: @random.range(9, 15), size: 2.5, grow: @random.range(10, 15), alpha: 0.22 * strength + 0.08, color: BLACK_SMOKE, drag: 0.25, lift: 0.7 })
+    end
+
+    # Smoke wisps from the crater floor, thinning as it cools; embers early on.
+    def smoulder_step(smoulder, dt)
+        smoulder[:age] += dt
+        smoulder[:smoke] -= dt
+
+        heat = 1 - smoulder[:age] / smoulder[:life]
+
+        return if heat <= 0 || smoulder[:smoke] > 0
+
+        smoulder[:smoke] = 0.08 / [ heat, 0.15 ].max
+
+        angle = @random.range(0, Math::PI * 2)
+        distance = smoulder[:radius] * 0.6 * Math.sqrt(@random.next_float())
+
+        x = smoulder[:x] + Math.cos(angle) * distance
+        z = smoulder[:z] + Math.sin(angle) * distance
+        y = @terrain ? @terrain.height_at(x, z) : 0
+
+        @dust.emit([ x, y + 0.5, z ], [ WIND[0] * 0.6, @random.range(1.2, 2.2), WIND[2] * 0.6 ],
+            { life: @random.range(8, 14), size: 1.5, grow: @random.range(7, 11), alpha: 0.2 + 0.35 * heat, color: CRATER_SMOKE, drag: 0.3, lift: 0.5 })
+
+        return unless heat > 0.6 && @random.next_float() < 0.5
+
+        @glow.emit([ x, y + 0.2, z ], [ @random.range(-0.5, 0.5), @random.range(1.5, 3.5), @random.range(-0.5, 0.5) ],
+            { life: @random.range(0.6, 1.2), size: 0.3, grow: 0.1, alpha: 1, color: EMBER, drag: 0.6, lift: 1 })
     end
 
     # Fires creep outwards: every few seconds a live fire may start another nearby.

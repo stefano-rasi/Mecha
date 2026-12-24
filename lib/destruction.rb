@@ -77,6 +77,8 @@ class Destruction
 
         @slab_pool = pool(Three::BoxGeometry.new(1, 1, 1), concrete, SLAB_FRAGMENTS)
         @rock_pool = pool(scenery.rock_geometries[0], rock, ROCK_FRAGMENTS)
+
+        @craters.attach(scenery.rock_geometries[1], rock)
     end
 
     def intact_count
@@ -85,6 +87,11 @@ class Destruction
 
     def debris_count
         @active.length + @frozen
+    end
+
+    # The newest crater as [x, z, radius] if the last blast dug one, else nil.
+    def last_crater
+        @craters.last
     end
 
     # Breaks everything within radius; returns the number of pieces set loose.
@@ -160,6 +167,8 @@ class Destruction
         if strength > 0.25
             @craters.add(center[0], center[2], radius, strength)
         else
+            @craters.clear_last()
+
             scorch(center, radius * 0.9)
         end
     end

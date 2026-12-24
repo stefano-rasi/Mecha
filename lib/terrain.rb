@@ -20,6 +20,10 @@ class Terrain
     HIDDEN_DEPTH = 30
 
     SCORCH = [ 0.025, 0.022, 0.02 ]
+    EJECTA = [ 0.30, 0.25, 0.19 ]
+
+    # Thrown-out soil reaches this many crater radii from the centre.
+    CRATER_REACH = 2.2
 
     GRASS = [ 0.34, 0.35, 0.24 ]
     DIRT = [ 0.40, 0.35, 0.28 ]
@@ -70,23 +74,29 @@ class Terrain
         offset = 0
 
         @craters.each do |crater|
-            t = Math.hypot(x - crater[:x], z - crater[:z]) / crater[:radius]
+            dx = x - crater[:x]
+            dz = z - crater[:z]
 
-            next if t >= 1.5
+            t = Math.hypot(dx, dz) / crater[:radius]
+
+            next if t >= CRATER_REACH
 
             offset += if t < 1
                 -crater[:depth] * (1 - t * t) + crater[:rim] * t ** 4
             else
                 crater[:rim] * (1 - Noise.smoothstep(1, 1.5, t))
             end
+
+            offset += ejecta(crater, dx, dz, t)
         end
 
         offset
     end
 
-    # A bowl of the given radius and depth with a raised rim out to 1.5 radius.
-    def add_crater(x, z, radius, depth, rim)
-        @craters << { x: x, z: z, radius: radius, depth: depth, rim: rim }
+    # A bowl of the given radius and depth, a raised rim out to 1.5 radius, and
+    # lumpy mounds of thrown-out soil (ejecta) out to CRATER_REACH radii.
+    def add_crater(x, z, radius, depth, rim, ejecta)
+        @craters << { x: x, z: z, radius: radius, depth: depth, rim: rim, ejecta: ejecta, seed: @craters.length * 17.3 }
     end
 
     def inside?(x, z, margin)
@@ -212,6 +222,21 @@ class Terrain
 
     private
 
+    # Uneven ring: thick lobes in some directions, plus small lumps.
+    def ejecta(crater, dx, dz, t)
+        ring = Noise.smoothstep(0.85, 1.15, t) * (1 - Noise.smoothstep(1.25, CRATER_REACH, t))
+
+        return 0 if ring <= 0
+
+        angle = Math.atan2(dz, dx)
+        seed = crater[:seed]
+
+        lobes = 0.55 + 0.45 * Noise.value(Math.cos(angle) * 2.2 + seed, Math.sin(angle) * 2.2 - seed)
+        lumps = 0.75 + 0.25 * Noise.value((crater[:x] + dx) * 0.6, (crater[:z] + dz) * 0.6)
+
+        crater[:ejecta] * ring * lobes * lumps
+    end
+
     def tile_keys(ix, iz)
         xs = [ (ix / TILE).floor ]
         zs = [ (iz / TILE).floor ]
@@ -240,15 +265,17 @@ class Terrain
             radius = crater[:radius]
             ragged = 1.15 + 0.3 * Noise.value(x * 0.35, z * 0.35)
 
-            dirt = [ dirt, 1 - Noise.smoothstep(radius * 0.9, radius * 1.45, distance) ].max
+            spread = radius * (1.75 + 0.35 * Noise.value(x * 0.15 + 9, z * 0.15))
+
+            dirt = [ dirt, 1 - Noise.smoothstep(radius * 1.1, spread, distance) ].max
             burn = [ burn, 1 - Noise.smoothstep(radius * 0.25, radius * ragged, distance) ].max
         end
 
         return color if dirt <= 0
 
-        bare = DIRT.map { |channel| channel ** 2.2 }
+        soil = EJECTA.map { |channel| channel ** 2.2 }
 
-        color = Noise.mix(color, bare, 0.7 * dirt)
+        color = Noise.mix(color, soil, 0.8 * dirt)
 
         Noise.mix(color, SCORCH, 0.85 * burn)
     end
