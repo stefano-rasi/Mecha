@@ -6,20 +6,18 @@ body {
     overflow: hidden;
 }
 
-#help {
-    left: 16px;
+#loading {
+    top: 50%;
 
-    font: 13px/1.6 monospace;
+    left: 50%;
+
+    font: 13px monospace;
 
     color: white;
 
-    bottom: 16px;
-
     position: absolute;
 
-    pointer-events: none;
-}
+    transform: translate(-50%, -50%);
 
-#help span + span::before {
-    content: ' · ';
+    pointer-events: none;
 }

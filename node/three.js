@@ -1,3 +1,8 @@
 import * as THREE from 'three';
 
-window.THREE = THREE;
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+window.THREE = {
+    ...THREE,
+    GLTFLoader
+};

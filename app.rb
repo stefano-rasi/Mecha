@@ -15,6 +15,10 @@ get '/styles/*' do |path|
     send_file File.join('styles', path)
 end
 
+get '/assets/*' do |path|
+    send_file File.join('assets', path)
+end
+
 get '/game.js' do
     content_type 'application/javascript'
 

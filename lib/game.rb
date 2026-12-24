@@ -9,7 +9,7 @@ require_relative 'mecha'
 
 class Game
     SKY_COLOR = Three::Color.new('hsl(210, 40%, 75%)')
-    GROUND_COLOR = Three::Color.new('hsl(90, 15%, 45%)')
+    GROUND_COLOR = Three::Color.new('hsl(0, 0%, 50%)')
 
     CAMERA_HEIGHT = 9
     CAMERA_DISTANCE = 16
@@ -44,6 +44,8 @@ class Game
         @mecha = Mecha.new
 
         @scene.add(@mecha.root)
+
+        load_model()
 
         @clock = Three::Clock.new()
 
@@ -110,26 +112,31 @@ class Game
 
         @scene.add(ground)
 
-        grid = Three::GridHelper.new(1000, 200, 'hsl(90, 10%, 35%)', 'hsl(90, 10%, 38%)')
+        grid = Three::GridHelper.new(1000, 200, 'hsl(0, 0%, 38%)', 'hsl(0, 0%, 42%)')
 
         grid.position.y = 0.01
 
         @scene.add(grid)
+    end
 
-        material = Three::MeshStandardMaterial.new({ color: 'hsl(30, 10%, 65%)' })
+    def load_model()
+        loading = Document.getElementById('loading')
 
-        60.times do
-            height = 2 + rand * 10
+        on_load = proc do |gltf|
+            @mecha.model = Native(gltf).scene
 
-            pillar = Three::Mesh.new(Three::BoxGeometry.new(1.5, height, 1.5), material)
-
-            pillar.position.set((rand - 0.5) * 300, height / 2, (rand - 0.5) * 300)
-
-            pillar.castShadow = true
-            pillar.receiveShadow = true
-
-            @scene.add(pillar)
+            loading.remove()
         end
+
+        on_progress = proc do |event|
+            event = Native(event)
+
+            if event.total > 0
+                loading.textContent = "Caricamento modello… #{(event.loaded * 100 / event.total).floor}%"
+            end
+        end
+
+        Three::GLTFLoader.new().load('/assets/mecha/mecha.glb', on_load, on_progress)
     end
 
     def listen_to_mouse()
