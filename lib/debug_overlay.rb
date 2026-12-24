@@ -14,6 +14,8 @@ class DebugOverlay
         @elapsed = 0
     end
 
+    attr_reader :visible
+
     def toggle()
         @visible = !@visible
 

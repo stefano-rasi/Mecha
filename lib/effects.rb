@@ -29,6 +29,9 @@ class Effects
 
     attr_reader :haze
 
+    # Fires may start new fires nearby (debug menu can turn it off).
+    attr_accessor :spreading
+
     def initialize(scene)
         @random = SeededRandom.new(99)
 
@@ -38,6 +41,7 @@ class Effects
         @fires = []
         @smoulders = []
         @haze = 0
+        @spreading = true
         @blast_haze = 0
 
         # Created up front: adding lights later would recompile every material.
@@ -52,6 +56,14 @@ class Effects
 
     def fire_count
         @fires.length
+    end
+
+    # Puts out every fire and smouldering crater and clears the battle haze.
+    def extinguish()
+        @fires = []
+        @smoulders = []
+        @blast_haze = 0
+        @haze = 0
     end
 
     def resize(height, fov)
@@ -284,7 +296,7 @@ class Effects
 
     # Fires creep outwards: every few seconds a live fire may start another nearby.
     def spread(fire)
-        return if fire[:age] < fire[:spread]
+        return if !@spreading || fire[:age] < fire[:spread]
 
         fire[:spread] += @random.range(3, 6)
 

@@ -1,0 +1,512 @@
+/* HUD and debug menu: dark control-room panels, orange lines, bilingual labels.
+   System fonts only (nothing is bundled). */
+
+:root {
+    --orange: #ff8a1f;
+    --orange-dim: rgba(255, 138, 31, 0.55);
+    --red: #ff2d2d;
+    --green: #52f2a2;
+    --blue: #6cb8ff;
+    --yellow: #ffd24a;
+    --ink: #f4ede4;
+    --panel: rgba(8, 6, 4, 0.72);
+    --condensed: "Bahnschrift Condensed", "Bahnschrift", "Arial Narrow", "Roboto Condensed", sans-serif;
+    --serif-jp: "Yu Mincho", "YuMincho", "MS Mincho", "Hiragino Mincho ProN", serif;
+    --mono: "Consolas", "Cascadia Mono", "Courier New", monospace;
+}
+
+#hud, #menu {
+    font-family: var(--condensed);
+    font-stretch: condensed;
+    color: var(--ink);
+    letter-spacing: 0.04em;
+    user-select: none;
+}
+
+.jp {
+    font-family: var(--serif-jp);
+    font-weight: 700;
+    color: var(--orange);
+    letter-spacing: 0;
+}
+
+.code, .label {
+    text-transform: uppercase;
+    font-weight: 700;
+}
+
+.label {
+    color: var(--orange);
+    font-size: 12px;
+}
+
+.green { color: var(--green); }
+.red { color: var(--red); }
+
+/* ---------- HUD ---------- */
+
+#hud {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+#hud.hidden {
+    display: none;
+}
+
+.panel {
+    background: var(--panel);
+    border: 1px solid var(--orange-dim);
+    clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 12px 100%, 0 calc(100% - 12px));
+    padding: 10px 12px;
+    box-sizing: border-box;
+}
+
+.panel-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    border-bottom: 1px solid var(--orange-dim);
+    padding-bottom: 5px;
+    margin-bottom: 8px;
+}
+
+.hud-top {
+    position: absolute;
+    top: 14px;
+    left: 18px;
+    right: 18px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 6px 12px;
+    background: var(--panel);
+    border-top: 2px solid var(--orange);
+    border-bottom: 1px solid var(--orange-dim);
+}
+
+.hud-title {
+    display: flex;
+    gap: 14px;
+    align-items: baseline;
+}
+
+.hud-title .jp {
+    font-size: 20px;
+}
+
+.hud-title .code {
+    font-size: 14px;
+}
+
+.hud-title .state {
+    font-size: 12px;
+    color: var(--green);
+    font-weight: 700;
+}
+
+.hud-chips {
+    display: flex;
+}
+
+.chip {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 3px 9px;
+    border: 1px solid var(--orange-dim);
+    color: var(--orange-dim);
+}
+
+.chip + .chip {
+    border-left: none;
+}
+
+.chip.on {
+    background: var(--orange);
+    color: #140a00;
+}
+
+.chip.alarm.on {
+    background: var(--red);
+    color: #fff;
+    animation: flash 0.25s steps(2) infinite;
+}
+
+.hud-frame, .hud-env {
+    position: absolute;
+    top: 72px;
+    width: 236px;
+}
+
+.hud-frame { left: 18px; }
+.hud-env { right: 18px; }
+
+.big {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+    margin-bottom: 8px;
+}
+
+.big .green {
+    font-size: 44px;
+    font-weight: 700;
+    line-height: 1;
+    text-shadow: 0 0 12px rgba(82, 242, 162, 0.45);
+}
+
+.unit {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: rgba(244, 237, 228, 0.6);
+}
+
+.row {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+}
+
+.row .value {
+    margin-left: auto;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--green);
+}
+
+.row .value.charging {
+    color: var(--yellow);
+}
+
+.bar {
+    height: 8px;
+    margin: 5px 0 10px;
+    border: 1px solid var(--orange-dim);
+    background: repeating-linear-gradient(90deg, transparent 0 9px, rgba(0, 0, 0, 0.6) 9px 11px);
+}
+
+.bar .fill {
+    height: 100%;
+    width: 100%;
+    background: repeating-linear-gradient(90deg, var(--orange) 0 9px, transparent 9px 11px);
+}
+
+.cells {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px 12px;
+}
+
+.cell {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: baseline;
+    column-gap: 6px;
+}
+
+.cell .jp {
+    font-size: 11px;
+    justify-self: end;
+}
+
+.cell .value {
+    font-family: var(--mono);
+    font-size: 20px;
+    font-weight: 700;
+}
+
+.cell .unit {
+    justify-self: end;
+}
+
+.clock {
+    font-family: var(--mono);
+    font-size: 40px;
+    font-weight: 700;
+    color: var(--red);
+    text-shadow: 0 0 14px rgba(255, 45, 45, 0.55);
+    line-height: 1.1;
+    margin-bottom: 8px;
+}
+
+/* Reticle: corner brackets around a small hexagon at the screen centre (blast aim). */
+#reticle {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 44px;
+    height: 44px;
+    transform: translate(-50%, -50%);
+    background:
+        linear-gradient(var(--orange), var(--orange)) top left / 10px 1px no-repeat,
+        linear-gradient(var(--orange), var(--orange)) top left / 1px 10px no-repeat,
+        linear-gradient(var(--orange), var(--orange)) top right / 10px 1px no-repeat,
+        linear-gradient(var(--orange), var(--orange)) top right / 1px 10px no-repeat,
+        linear-gradient(var(--orange), var(--orange)) bottom left / 10px 1px no-repeat,
+        linear-gradient(var(--orange), var(--orange)) bottom left / 1px 10px no-repeat,
+        linear-gradient(var(--orange), var(--orange)) bottom right / 10px 1px no-repeat,
+        linear-gradient(var(--orange), var(--orange)) bottom right / 1px 10px no-repeat;
+    opacity: 0.85;
+}
+
+#reticle .hex {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 8px;
+    height: 9px;
+    transform: translate(-50%, -50%);
+    background: var(--orange);
+    clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+}
+
+/* Alarm banner: warning stripes around a bilingual message. */
+#alert {
+    position: absolute;
+    left: 50%;
+    top: 20%;
+    width: 420px;
+    transform: translateX(-50%);
+    display: none;
+}
+
+#alert.show {
+    display: block;
+    animation: flash 0.3s steps(2) 5;
+}
+
+#alert .stripes {
+    height: 10px;
+    background: repeating-linear-gradient(-45deg, var(--orange) 0 10px, #120800 10px 20px);
+}
+
+#alert.red .stripes {
+    background: repeating-linear-gradient(-45deg, var(--red) 0 10px, #120000 10px 20px);
+}
+
+#alert .alert-text {
+    display: flex;
+    justify-content: center;
+    align-items: baseline;
+    gap: 16px;
+    padding: 6px 0;
+    background: rgba(10, 4, 0, 0.82);
+}
+
+#alert .jp {
+    font-size: 28px;
+}
+
+#alert .code {
+    font-size: 26px;
+    color: var(--orange);
+}
+
+#alert.red .jp, #alert.red .code {
+    color: var(--red);
+}
+
+.hud-hint {
+    position: absolute;
+    left: 18px;
+    bottom: 16px;
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    font-size: 12px;
+}
+
+.key {
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 1px 6px;
+    border: 1px solid var(--orange-dim);
+    color: var(--orange);
+}
+
+/* ---------- Menu ---------- */
+
+#menu {
+    position: absolute;
+    inset: 0;
+    display: none;
+    flex-direction: column;
+    padding: 22px 28px;
+    box-sizing: border-box;
+    background:
+        repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.025) 0 1px, transparent 1px 3px),
+        rgba(4, 3, 2, 0.78);
+    overflow-y: auto;
+}
+
+#menu.open {
+    display: flex;
+}
+
+.menu-head {
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+    padding-bottom: 8px;
+    margin-bottom: 16px;
+    border-bottom: 2px solid var(--orange);
+}
+
+.menu-head .jp {
+    font-size: 34px;
+}
+
+.menu-head .code {
+    font-size: 24px;
+    color: var(--orange);
+}
+
+.sub {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: rgba(244, 237, 228, 0.6);
+    letter-spacing: 0;
+}
+
+.menu-head .close {
+    margin-left: auto;
+}
+
+.menu-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    gap: 14px;
+    align-items: start;
+}
+
+#menu .panel-head .label {
+    font-size: 14px;
+}
+
+#menu .panel-head .jp {
+    font-size: 18px;
+}
+
+.buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 10px;
+}
+
+#menu button {
+    font-family: var(--condensed);
+    font-stretch: condensed;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--orange);
+    background: rgba(255, 138, 31, 0.06);
+    border: 1px solid var(--orange-dim);
+    padding: 6px 10px;
+    cursor: pointer;
+}
+
+#menu button:hover {
+    background: var(--orange);
+    color: #140a00;
+}
+
+#menu button.warn {
+    color: var(--red);
+    border-color: rgba(255, 45, 45, 0.6);
+}
+
+#menu button.warn:hover {
+    background: var(--red);
+    color: #fff;
+}
+
+#menu button.active {
+    background: var(--orange);
+    color: #140a00;
+}
+
+.slider, .toggle {
+    display: grid;
+    align-items: center;
+    gap: 10px;
+    margin: 6px 0;
+    font-size: 13px;
+}
+
+.slider {
+    grid-template-columns: 120px 1fr 64px;
+}
+
+.toggle {
+    grid-template-columns: 18px 1fr;
+    cursor: pointer;
+}
+
+.slider .value {
+    font-family: var(--mono);
+    color: var(--green);
+    text-align: right;
+}
+
+input[type="range"] {
+    accent-color: var(--orange);
+    width: 100%;
+}
+
+input[type="checkbox"] {
+    accent-color: var(--orange);
+    width: 15px;
+    height: 15px;
+}
+
+#menu select {
+    font-family: var(--mono);
+    background: #0c0805;
+    color: var(--orange);
+    border: 1px solid var(--orange-dim);
+    padding: 3px;
+}
+
+.controls ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+    font-size: 13px;
+}
+
+.controls li {
+    display: grid;
+    grid-template-columns: 76px 1fr;
+    align-items: baseline;
+}
+
+.menu-foot {
+    margin-top: auto;
+    padding-top: 14px;
+    display: flex;
+    gap: 10px;
+    align-items: baseline;
+    font-size: 13px;
+}
+
+.menu-foot .code {
+    color: var(--green);
+}
+
+.dot {
+    width: 8px;
+    height: 8px;
+    background: var(--green);
+    align-self: center;
+    animation: flash 1.2s steps(2) infinite;
+}
+
+@keyframes flash {
+    50% { opacity: 0.25; }
+}

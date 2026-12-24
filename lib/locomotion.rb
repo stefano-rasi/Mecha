@@ -29,7 +29,7 @@ class Locomotion
     FORCED_STEP = 2.4
 
     attr_reader :x, :y, :z, :yaw, :velocity, :acceleration, :feet,
-                :airborne, :vertical_speed, :land_lag, :dash_amount, :dash_direction
+                :airborne, :vertical_speed, :land_lag, :dash_amount, :dash_direction, :dash_cooldown
 
     # Optional: callable (x, y, z, dx, dz) -> [dx, dz] that slides a move along obstacles.
     attr_writer :collision
@@ -81,6 +81,23 @@ class Locomotion
         end
 
         events
+    end
+
+    # Moves the mecha instantly, at rest; the feet are placed again on the next update.
+    def teleport(x, z, yaw)
+        @x = x
+        @z = z
+        @yaw = yaw
+
+        @speed = 0
+        @velocity = 0
+        @turn_rate = 0
+        @dash_timer = 0
+        @dash_amount = 0
+        @airborne = false
+        @vertical_speed = 0
+
+        @placed = false
     end
 
     def forward_x

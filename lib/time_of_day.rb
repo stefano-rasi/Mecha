@@ -84,6 +84,16 @@ class TimeOfDay
         @preset, @hour, @cloudiness = PRESETS[code]
     end
 
+    def hour=(value)
+        @hour = value % 24
+        @preset = nil
+    end
+
+    def cloudiness=(value)
+        @cloudiness = value.clamp(0, 1)
+        @preset = nil
+    end
+
     def advance(hours)
         @hour = (@hour + hours) % 24
         @preset = nil

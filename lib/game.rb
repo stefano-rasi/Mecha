@@ -15,6 +15,8 @@ require_relative 'debug_overlay'
 require_relative 'effects'
 require_relative 'physics'
 require_relative 'destruction'
+require_relative 'hud'
+require_relative 'menu'
 require_relative 'mecha'
 
 class Game
@@ -61,6 +63,17 @@ class Game
     # Developer shortcut: ?blast=x,z sets off a blast there this long after loading.
     TEST_BLAST_DELAY = 1.5
 
+    # Debug menu: barrage size and spacing, and teleport targets [x, z, yaw].
+    BARRAGE = 6
+    BARRAGE_INTERVAL = 0.25
+    BARRAGE_SPREAD = 20
+
+    TELEPORTS = {
+        'start' => [ 0, 0, 0 ],
+        'structures' => [ 0, 18, 0 ],
+        'ruins' => [ 0, 60, 0 ]
+    }
+
     def start()
         @keys = {}
 
@@ -73,6 +86,10 @@ class Game
         @trauma = 0
         @shake_time = 0
         @pressed = {}
+
+        @blast_radius = BLAST_RADIUS
+        @time_speed = TIME_SPEED
+        @pending_blasts = []
 
         HeightFog.install()
 
@@ -89,7 +106,10 @@ class Game
 
         @mecha = Mecha.new
 
-        @mecha.motion.collision = lambda { |x, y, z, dx, dz| @physics.resolve_mecha(x, y, z, dx, dz) }
+        @collision = lambda { |x, y, z, dx, dz| @physics.resolve_mecha(x, y, z, dx, dz) }
+
+        @mecha.motion.collision = @collision
+        @collisions = true
         @mecha.motion.footing = lambda { |x, z, ground| @physics.surface_height(x, z, ground) }
 
         @scene.add(@mecha.root)
@@ -106,6 +126,13 @@ class Game
         @effects = Effects.new(@scene)
 
         @effects.ground = @terrain
+
+        @hud = Hud.new
+        @menu = Menu.new(
+            lambda { |name, value| menu_action(name, value) },
+            lambda { |name, value| menu_setting(name, value) },
+            lambda { menu_state() }
+        )
 
         resize_effects()
 
@@ -223,6 +250,17 @@ class Game
     def pressed_once(event)
         code = event.code
 
+        if code == 'Escape'
+            event.preventDefault()
+
+            @menu.toggle()
+
+            return
+        end
+
+        # With the menu open only F3 still works (sliders use the arrow keys).
+        return if @menu.open? && code != 'F3'
+
         if TimeOfDay::PRESETS.key?(code)
             @time.apply_preset(code)
         elsif code == 'KeyT'
@@ -247,10 +285,12 @@ class Game
     end
 
     def update(dt)
-        forward = axis(%w[KeyW ArrowUp], %w[KeyS ArrowDown])
-        turn = axis(%w[KeyA ArrowLeft], %w[KeyD ArrowRight])
+        active = !@menu.open?
 
-        run = pressed?('ShiftLeft', 'ShiftRight')
+        forward = active ? axis(%w[KeyW ArrowUp], %w[KeyS ArrowDown]) : 0
+        turn = active ? axis(%w[KeyA ArrowLeft], %w[KeyD ArrowRight]) : 0
+
+        run = active && pressed?('ShiftLeft', 'ShiftRight')
 
         input = {
             forward: forward,
@@ -263,6 +303,7 @@ class Game
         blast = @pressed['KeyX']
 
         test_blast(dt)
+        run_barrage(dt)
 
         @pressed = {}
 
@@ -280,7 +321,7 @@ class Game
 
         trigger_blast() if blast
 
-        @time.advance(dt * TIME_SPEED) if @time.flowing
+        @time.advance(dt * @time_speed) if @time.flowing
 
         follow_camera(dt)
 
@@ -288,6 +329,121 @@ class Game
 
         @post.apply(sample)
         @effects.update(dt, sample)
+
+        @hud.update(dt, hud_state())
+        @menu.update(dt)
+    end
+
+    def hud_state()
+        motion = @mecha.motion
+
+        status = if motion.land_lag > 0 then 'impact'
+            elsif motion.airborne then 'airborne'
+            elsif motion.dash_amount > 0.1 then 'boost'
+            elsif motion.velocity.abs > Locomotion::WALK_SPEED + 0.3 then 'run'
+            elsif motion.velocity.abs > 0.3 then 'walk'
+            else 'standby'
+        end
+
+        {
+            status: status,
+            armor: 100,
+            boost: 1 - motion.dash_cooldown / Locomotion::DASH_COOLDOWN,
+            speed: motion.velocity,
+            altitude: [ motion.y - @terrain.height_at(motion.x, motion.z), 0 ].max,
+            hour: @time.hour,
+            cloudiness: @time.cloudiness,
+            haze: @effects.haze,
+            fires: @effects.fire_count,
+            craters: @destruction.craters.count
+        }
+    end
+
+    def menu_action(name, value)
+        case name
+        when 'preset' then @time.apply_preset(value)
+        when 'blast_aim' then trigger_blast()
+        when 'blast_ahead' then trigger_blast(ahead_point())
+        when 'barrage' then queue_barrage()
+        when 'ignite'
+            center = aim_point()
+
+            @effects.ignite([ center[0], nil, center[2] ], 40)
+        when 'extinguish' then @effects.extinguish()
+        when 'teleport'
+            x, z, yaw = TELEPORTS[value]
+
+            @mecha.motion.teleport(x, z, yaw)
+        end
+    end
+
+    def menu_setting(name, value)
+        case name
+        when 'hour' then @time.hour = value
+        when 'cloudiness' then @time.cloudiness = value
+        when 'flowing' then @time.flowing = value
+        when 'time_speed' then @time_speed = value
+        when 'blast_radius' then @blast_radius = value
+        when 'spreading' then @effects.spreading = value
+        when 'collisions'
+            @collisions = value
+
+            @mecha.motion.collision = value ? @collision : nil
+        when 'bloom' then @post.enable(:bloom, value)
+        when 'ambient_occlusion' then @post.enable(:ambient_occlusion, value)
+        when 'lens' then @post.enable(:lens, value)
+        when 'hud' then @hud.visible = value
+        when 'overlay' then @debug.toggle() if value != @debug.visible
+        when 'scale'
+            @post.pixel_ratio = value
+
+            resize_effects()
+        end
+    end
+
+    def menu_state()
+        {
+            hour: @time.hour,
+            cloudiness: @time.cloudiness,
+            flowing: @time.flowing,
+            time_speed: @time_speed,
+            blast_radius: @blast_radius,
+            spreading: @effects.spreading,
+            collisions: @collisions,
+            bloom: @post.enabled?(:bloom),
+            ambient_occlusion: @post.enabled?(:ambient_occlusion),
+            lens: @post.enabled?(:lens),
+            hud: @hud.visible,
+            overlay: @debug.visible,
+            scale: @renderer.getPixelRatio()
+        }
+    end
+
+    # Several blasts in quick succession around the aim point.
+    def queue_barrage()
+        center = aim_point()
+
+        BARRAGE.times do |index|
+            angle = rand * Math::PI * 2
+            distance = rand * BARRAGE_SPREAD
+
+            x = center[0] + Math.cos(angle) * distance
+            z = center[2] + Math.sin(angle) * distance
+
+            @pending_blasts << { delay: index * BARRAGE_INTERVAL, center: [ x, @terrain.height_at(x, z) + BLAST_HEIGHT, z ] }
+        end
+    end
+
+    def run_barrage(dt)
+        return if @pending_blasts.empty?
+
+        @pending_blasts.each { |blast| blast[:delay] -= dt }
+
+        due = @pending_blasts.select { |blast| blast[:delay] <= 0 }
+
+        @pending_blasts -= due
+
+        due.each { |blast| trigger_blast(blast[:center]) }
     end
 
     def handle_events(events)
@@ -313,6 +469,8 @@ class Game
                 @effects.landing(motion.x + motion.forward_x * 2, motion.y, motion.z + motion.forward_z * 2, 0.5 * event[1])
 
                 add_trauma(0.45 * event[1])
+
+                @hud.alert('IMPACT', '衝撃', 'orange')
             end
         end
     end
@@ -356,8 +514,10 @@ class Game
     end
 
     def trigger_blast(center = aim_point())
-        @destruction.blast(center, BLAST_RADIUS)
-        @effects.explosion(center, BLAST_RADIUS)
+        @destruction.blast(center, @blast_radius)
+        @effects.explosion(center, @blast_radius)
+
+        @hud.alert('DETONATION', '爆発', 'red')
 
         crater = @destruction.last_crater
 
@@ -390,6 +550,10 @@ class Game
             return [ point.x - direction.x * 1.5, point.y - direction.y * 1.5 + 1, point.z - direction.z * 1.5 ]
         end
 
+        ahead_point()
+    end
+
+    def ahead_point()
         motion = @mecha.motion
 
         x = motion.x + motion.forward_x * BLAST_DISTANCE

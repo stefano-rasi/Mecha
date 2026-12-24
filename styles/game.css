@@ -6,38 +6,22 @@ body {
     overflow: hidden;
 }
 
-#help {
-    left: 16px;
-
-    font: 13px/1.6 monospace;
-
-    color: white;
+#debug {
+    right: 18px;
 
     bottom: 16px;
 
-    position: absolute;
+    font: 12px/1.5 "Consolas", monospace;
 
-    pointer-events: none;
-}
-
-#help span + span::before {
-    content: ' · ';
-}
-
-#debug {
-    top: 16px;
-
-    left: 16px;
-
-    font: 12px/1.5 monospace;
-
-    color: white;
+    color: #ffb36b;
 
     padding: 6px 10px;
 
     position: absolute;
 
-    background: rgba(0, 0, 0, 0.45);
+    background: rgba(8, 6, 4, 0.72);
+
+    border: 1px solid rgba(255, 138, 31, 0.55);
 
     white-space: pre;
 
