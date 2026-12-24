@@ -18,6 +18,13 @@ class Hud
         end
 
         @boost = Document.getElementById('hud-boost')
+        @posture = Document.getElementById('hud-posture')
+
+        @target = Document.getElementById('hud-target')
+        @target_name = Document.getElementById('target-name')
+        @target_integrity = Document.getElementById('target-integrity')
+        @target_posture = Document.getElementById('target-posture')
+        @marker = Document.getElementById('lock-marker')
 
         @chips = {}
 
@@ -61,13 +68,18 @@ class Hud
         @alert_left = ALERT_TIME
     end
 
-    # state: status, armor, boost (0..1), speed (m/s), altitude, hour, cloudiness, haze, fires, craters.
+    # state: status, armor, posture (0..1), target (nil or name, integrity, posture,
+    # staggered, screen [x, y]), boost (0..1), speed (m/s), altitude, hour, cloudiness,
+    # haze, fires, craters.
     def update(dt, state)
         if @alert_left > 0
             @alert_left -= dt
 
             @alert.classList.remove('show') if @alert_left <= 0
         end
+
+        # The lock marker follows the target every frame.
+        place_marker(state[:target])
 
         @elapsed += dt
 
@@ -85,6 +97,9 @@ class Hud
         @fields['boost-state'].classList.toggle('charging', boost < 1)
 
         @fields['armor'].textContent = state[:armor].round.to_s
+        @posture.style.width = "#{(state[:posture] * 100).round}%"
+
+        show_target(state[:target])
         @fields['speed'].textContent = (state[:speed].abs * 3.6).round.to_s
         @fields['altitude'].textContent = format('%.1f', state[:altitude])
 
@@ -96,5 +111,30 @@ class Hud
         @fields['haze'].textContent = (state[:haze] * 100).round.to_s
         @fields['fires'].textContent = state[:fires].to_s
         @fields['craters'].textContent = state[:craters].to_s
+    end
+
+    private
+
+    def place_marker(target)
+        screen = target && target[:screen]
+
+        @marker.classList.toggle('on', !screen.nil?)
+
+        return unless screen
+
+        @marker.style.left = "#{screen[0].round}px"
+        @marker.style.top = "#{screen[1].round}px"
+    end
+
+    def show_target(target)
+        @target.classList.toggle('on', !target.nil?)
+
+        return unless target
+
+        @target_name.textContent = target[:name]
+        @target_integrity.style.width = "#{(target[:integrity] * 100).round}%"
+        @target_posture.style.width = "#{(target[:posture] * 100).round}%"
+        @target.classList.toggle('staggered', target[:staggered])
+        @target.dataset.state = target[:state]
     end
 end

@@ -23,12 +23,30 @@ class Mecha
 
     MATERIALS = [ EYE, TRIM, ARMOR, FRAME ]
 
-    attr_reader :root, :motion
+    # A darker set for the sparring frame (its own materials, so its eye can flare alone).
+    def self.sparring_palette()
+        [
+            Three::MeshStandardMaterial.new({ color: 'black', emissive: 'hsl(0, 100%, 55%)', emissiveIntensity: 2 }),
+            Three::MeshStandardMaterial.new({ color: 'hsl(5, 70%, 38%)', roughness: 0.35, metalness: 0.8 }),
+            Three::MeshStandardMaterial.new({ color: 'hsl(220, 6%, 24%)', roughness: 0.5, metalness: 0.3 }),
+            Three::MeshStandardMaterial.new({ color: 'hsl(220, 8%, 12%)', roughness: 0.7, metalness: 0.5 })
+        ]
+    end
 
-    def initialize()
+    attr_reader :root, :motion, :materials
+
+    # palette: [eye, trim, armor, frame] materials (defaults to the shared player set).
+    def initialize(x = 0, z = 0, yaw = 0, palette = MATERIALS)
         @root = Three::Group.new()
 
-        @motion = Locomotion.new
+        @motion = Locomotion.new(x, z, yaw)
+
+        @materials = palette
+        @eye, @trim, @armor, @frame = palette
+        @eye_glow = @eye.emissiveIntensity
+        @flare = 0
+        @combat_arm = [ -0.3, 0 ]
+        @combat_twist = 0
 
         @hip_height = STAND_HEIGHT
         @lean = 0
@@ -48,7 +66,17 @@ class Mecha
         @root.rotation.y
     end
 
+    def visible=(value)
+        @root.visible = value
+    end
+
+    # Brief eye glow (the sparring frame's attack warning).
+    def flare(amount)
+        @flare = [ @flare, amount ].max
+    end
+
     # Back thruster nozzles in world space (approximate, from the root).
+    # (Exhaust direction comes from the caller: opposite to the dash.)
     def nozzles
         right_x = Math.cos(@motion.yaw)
         right_z = -Math.sin(@motion.yaw)
@@ -60,29 +88,34 @@ class Mecha
     end
 
     # Returns the locomotion events of this frame (footsteps, jump, land, dash).
-    def update(dt, input, terrain)
+    # fighter (optional) drives the combat poses.
+    def update(dt, input, terrain, fighter = nil)
         events = @motion.update(dt, input, terrain)
 
         @root.position.set(@motion.x, @motion.y, @motion.z)
         @root.rotation.y = @motion.yaw
 
-        pose(dt, events)
+        pose(dt, events, fighter)
+        glow(dt)
 
         events
     end
 
     private
 
-    def pose(dt, events)
+    def pose(dt, events, fighter)
         motion = @motion
 
-        effort = (motion.velocity.abs / Locomotion::RUN_SPEED).clamp(0, 1)
+        effort = (motion.speed / Locomotion::RUN_SPEED).clamp(0, 1)
 
         settle(dt, events)
 
         feet = motion.feet.map { |foot| local_foot(foot) }
 
         crouch = STAND_HEIGHT - RUN_CROUCH * effort - (motion.land_lag > 0 ? LAND_CROUCH : 0)
+
+        crouch -= 0.55 if fighter && [ :stagger, :down ].include?(fighter.state)
+        crouch -= 0.25 if fighter && fighter.state == :attack
 
         @hip_height += (crouch - @hip_height) * [ dt * 6, 1 ].min
 
@@ -105,9 +138,12 @@ class Mecha
 
         @body.position.set(@sway, @hip_height - HIP_HEIGHT + bob + @dip + lowest * 0.9, 0)
 
-        lean = 0.04 + 0.08 * effort * (motion.velocity < 0 ? -1 : 1) + (motion.acceleration * 0.025).clamp(-0.1, 0.12)
-        lean += motion.dash_amount * 0.3 * motion.dash_direction
+        forward = (motion.forward_speed / Locomotion::RUN_SPEED).clamp(-1, 1)
+        push = (motion.impulse_x * motion.forward_x + motion.impulse_z * motion.forward_z) / Locomotion::DASH_SPEED
+
+        lean = 0.04 + 0.08 * forward + (motion.acceleration * 0.025).clamp(-0.1, 0.12) + 0.3 * push.clamp(-1, 1)
         lean -= 0.06 if motion.airborne
+        lean += combat_lean(fighter) if fighter
 
         @lean += (lean - @lean) * [ dt * 5, 1 ].min
 
@@ -116,6 +152,82 @@ class Mecha
         feet.each_with_index { |foot, index| solve_leg(index, foot) }
 
         pose_upper_body(dt, feet)
+        pose_combat(dt, fighter) if fighter
+    end
+
+    def combat_lean(fighter)
+        case fighter.state
+        when :attack then fighter.phase == :windup ? -0.08 : 0.18
+        when :hitstun then -0.22 * (1 - fighter.progress)
+        when :recoil then -0.3 * (1 - fighter.progress)
+        when :stagger, :down then 0.32
+        else 0
+        end
+    end
+
+    # Sword arm (right) and torso for attacks, parry guard and reactions.
+    # Arm target: [shoulder pitch, shoulder roll]; negative pitch raises the arm forward.
+    def pose_combat(dt, fighter)
+        target = nil
+        twist = 0
+        rate = 14
+
+        case fighter.state
+        when :attack
+            move = fighter.move
+            arc = move[:arc]
+            t = fighter.progress
+            eased = t * t * (3 - 2 * t)
+
+            raised = arc == 2 ? [ -2.7, 0 ] : [ -1.9, -0.9 * arc ]
+            through = arc == 2 ? [ 0.6, 0 ] : [ -0.6, 0.9 * arc ]
+
+            case fighter.phase
+            when :windup
+                target = raised
+                twist = arc == 2 ? 0 : -0.5 * arc
+                rate = 10
+            when :active
+                target = [ raised[0] + (through[0] - raised[0]) * eased, raised[1] + (through[1] - raised[1]) * eased ]
+                twist = arc == 2 ? 0 : -0.5 * arc + 1.1 * arc * eased
+                rate = 40
+            when :recovery
+                target = through
+                twist = arc == 2 ? 0 : 0.6 * arc * (1 - t)
+                rate = 6
+            end
+        when :parry
+            target = [ -1.4, 0.7 ]
+            twist = -0.35
+            rate = 30
+        when :hitstun, :recoil
+            target = [ -2.2, -0.5 ]
+            twist = 0.3
+        when :stagger, :down
+            target = [ 0.3, 0.1 ]
+        end
+
+        if target
+            @combat_arm = [ 0, 1 ].map { |i| @combat_arm[i] + (target[i] - @combat_arm[i]) * [ dt * rate, 1 ].min }
+            @combat_twist += (twist - @combat_twist) * [ dt * rate, 1 ].min
+
+            @shoulders[1].rotation.x = @combat_arm[0]
+            @shoulders[1].rotation.z = @combat_arm[1]
+            @torso.rotation.y += @combat_twist
+        else
+            # Blend back to the walking arm.
+            @combat_arm = [ @shoulders[1].rotation.x, @combat_arm[1] * [ 1 - dt * 8, 0 ].max ]
+            @combat_twist *= [ 1 - dt * 8, 0 ].max
+
+            @shoulders[1].rotation.z = @combat_arm[1]
+            @torso.rotation.y += @combat_twist
+        end
+    end
+
+    def glow(dt)
+        @flare = [ @flare - dt * 2.5, 0 ].max
+
+        @eye.emissiveIntensity = @eye_glow * (1 + 3 * @flare)
     end
 
     # A damped spring: footsteps and landings push the body down, it recovers.
@@ -181,8 +293,8 @@ class Mecha
 
         targets = [ -0.22 * right_forward, -0.3 - 0.15 * left_forward ]
 
-        if motion.dash_amount > 0.1
-            targets = targets.map { |value| value + 0.5 * motion.dash_amount * motion.dash_direction }
+        if motion.impulse_amount > 0.1
+            targets = targets.map { |value| value + 0.5 * motion.impulse_amount }
         elsif motion.airborne
             targets = targets.map { |value| value - 0.25 }
         end
@@ -200,8 +312,8 @@ class Mecha
 
         pelvis = group(@body, 0, 5.2, 0)
 
-        box(pelvis, 1.2, 0.5, 0.7, FRAME)
-        box(pelvis, 0.5, 0.6, 0.3, TRIM, 0, -0.1, 0.4)
+        box(pelvis, 1.2, 0.5, 0.7, @frame)
+        box(pelvis, 0.5, 0.6, 0.3, @trim, 0, -0.1, 0.4)
 
         build_skirt(pelvis)
 
@@ -209,16 +321,16 @@ class Mecha
 
         @torso = group(pelvis, 0, 0.3, 0)
 
-        box(@torso, 0.5, 0.8, 0.4, FRAME, 0, 0.4, 0)
+        box(@torso, 0.5, 0.8, 0.4, @frame, 0, 0.4, 0)
 
         chest = group(@torso, 0, 1.4, 0)
 
-        box(chest, 1.5, 1.0, 0.9, ARMOR)
-        box(chest, 0.9, 0.5, 0.2, TRIM, 0, 0.1, 0.5)
-        box(chest, 0.7, 0.8, 0.5, ARMOR, 0, 0.1, -0.6)
+        box(chest, 1.5, 1.0, 0.9, @armor)
+        box(chest, 0.9, 0.5, 0.2, @trim, 0, 0.1, 0.5)
+        box(chest, 0.7, 0.8, 0.5, @armor, 0, 0.1, -0.6)
 
         [ -1, 1 ].each do |side|
-            fin = box(chest, 0.08, 2.6, 0.5, TRIM, side * 0.3, 0.6, -0.95)
+            fin = box(chest, 0.08, 2.6, 0.5, @trim, side * 0.3, 0.6, -0.95)
 
             fin.rotation.z = side * -0.15
         end
@@ -233,18 +345,18 @@ class Mecha
     def build_leg(pelvis, side)
         hip = group(pelvis, side * 0.4, -0.2, 0)
 
-        box(hip, 0.4, 2.4, 0.45, FRAME, 0, -1.2, 0)
-        box(hip, 0.48, 1.6, 0.4, ARMOR, 0, -1.1, 0.1)
+        box(hip, 0.4, 2.4, 0.45, @frame, 0, -1.2, 0)
+        box(hip, 0.48, 1.6, 0.4, @armor, 0, -1.1, 0.1)
 
         knee = group(hip, 0, -2.4, 0)
 
         @knees ||= []
         @knees << knee
 
-        box(knee, 0.45, 2.4, 0.5, FRAME, 0, -1.2, 0)
-        box(knee, 0.55, 1.9, 0.45, ARMOR, 0, -1.1, 0.12)
+        box(knee, 0.45, 2.4, 0.5, @frame, 0, -1.2, 0)
+        box(knee, 0.55, 1.9, 0.45, @armor, 0, -1.1, 0.12)
 
-        guard = box(knee, 0.5, 0.7, 0.2, TRIM, 0, 0.1, 0.35)
+        guard = box(knee, 0.5, 0.7, 0.2, @trim, 0, 0.1, 0.35)
         guard.rotation.x = -0.3
 
         ankle = group(knee, 0, -2.4, 0)
@@ -252,8 +364,8 @@ class Mecha
         @ankles ||= []
         @ankles << ankle
 
-        box(ankle, 0.55, 0.25, 1.3, FRAME, 0, -0.05, 0.3)
-        box(ankle, 0.4, 0.15, 0.5, TRIM, 0, 0.1, 0.75)
+        box(ankle, 0.55, 0.25, 1.3, @frame, 0, -0.05, 0.3)
+        box(ankle, 0.4, 0.15, 0.5, @trim, 0, 0.1, 0.75)
 
         hip
     end
@@ -273,26 +385,26 @@ class Mecha
 
             flare.rotation.x = -0.18
 
-            box(flare, width, 1.8, 0.08, ARMOR, 0, -0.9, 0.05)
-            box(flare, width, 0.12, 0.1, TRIM, 0, -1.75, 0.1)
+            box(flare, width, 1.8, 0.08, @armor, 0, -0.9, 0.05)
+            box(flare, width, 0.12, 0.1, @trim, 0, -1.75, 0.1)
         end
     end
 
     def build_head(chest)
         neck = group(chest, 0, 0.7, 0.1)
 
-        box(neck, 0.2, 0.3, 0.2, FRAME)
+        box(neck, 0.2, 0.3, 0.2, @frame)
 
         head = group(neck, 0, 0.35, 0)
 
-        box(head, 0.4, 0.42, 0.45, ARMOR)
-        box(head, 0.32, 0.07, 0.05, EYE, 0, 0.02, 0.23)
+        box(head, 0.4, 0.42, 0.45, @armor)
+        box(head, 0.32, 0.07, 0.05, @eye, 0, 0.02, 0.23)
 
-        crest = box(head, 0.05, 0.5, 0.12, TRIM, 0, 0.35, 0.12)
+        crest = box(head, 0.05, 0.5, 0.12, @trim, 0, 0.35, 0.12)
         crest.rotation.x = -0.25
 
         [ -1, 1 ].each do |side|
-            horn = box(head, 0.04, 0.05, 1.3, TRIM, side * 0.18, 0.2, -0.5)
+            horn = box(head, 0.04, 0.05, 1.3, @trim, side * 0.18, 0.2, -0.5)
 
             horn.rotation.x = -0.35
             horn.rotation.y = side * 0.25
@@ -302,23 +414,23 @@ class Mecha
     def build_arm(chest, side)
         shoulder = group(chest, side * 1.0, 0.25, 0)
 
-        pauldron = box(shoulder, 0.75, 1.1, 1.2, ARMOR, side * 0.2, 0.15, 0)
+        pauldron = box(shoulder, 0.75, 1.1, 1.2, @armor, side * 0.2, 0.15, 0)
         pauldron.rotation.z = side * -0.25
 
-        box(shoulder, 0.1, 0.9, 1.25, TRIM, side * 0.6, 0.05, 0).rotation.z = side * -0.25
+        box(shoulder, 0.1, 0.9, 1.25, @trim, side * 0.6, 0.05, 0).rotation.z = side * -0.25
 
-        box(shoulder, 0.32, 1.7, 0.35, FRAME, 0, -1.0, 0)
+        box(shoulder, 0.32, 1.7, 0.35, @frame, 0, -1.0, 0)
 
         elbow = group(shoulder, 0, -1.85, 0)
 
         elbow.rotation.x = -0.35
 
-        box(elbow, 0.34, 1.6, 0.36, FRAME, 0, -0.8, 0)
-        box(elbow, 0.42, 1.1, 0.42, ARMOR, 0, -0.75, 0.04)
+        box(elbow, 0.34, 1.6, 0.36, @frame, 0, -0.8, 0)
+        box(elbow, 0.42, 1.1, 0.42, @armor, 0, -0.75, 0.04)
 
         hand = group(elbow, 0, -1.75, 0)
 
-        box(hand, 0.25, 0.3, 0.3, FRAME)
+        box(hand, 0.25, 0.3, 0.3, @frame)
 
         @hands ||= []
         @hands << hand
@@ -331,9 +443,9 @@ class Mecha
 
         sword.rotation.x = Math::PI / 2 - 0.35
 
-        box(sword, 0.08, 0.6, 0.1, FRAME, 0, -0.25, 0)
-        box(sword, 0.6, 0.08, 0.15, TRIM, 0, 0.08, 0)
-        box(sword, 0.05, 4.2, 0.22, ARMOR, 0, 2.2, 0)
+        box(sword, 0.08, 0.6, 0.1, @frame, 0, -0.25, 0)
+        box(sword, 0.6, 0.08, 0.15, @trim, 0, 0.08, 0)
+        box(sword, 0.05, 4.2, 0.22, @armor, 0, 2.2, 0)
     end
 
     def group(parent, x = 0, y = 0, z = 0)

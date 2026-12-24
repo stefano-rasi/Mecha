@@ -265,7 +265,7 @@
 #alert {
     position: absolute;
     left: 50%;
-    top: 20%;
+    top: 30%;
     width: 420px;
     transform: translateX(-50%);
     display: none;
@@ -323,6 +323,126 @@
     padding: 1px 6px;
     border: 1px solid var(--orange-dim);
     color: var(--orange);
+}
+
+/* Posture bars fill towards the centre-red danger zone; integrity is green. */
+.bar.posture {
+    margin-bottom: 4px;
+    background: rgba(0, 0, 0, 0.5);
+}
+
+.bar.posture .fill {
+    width: 0;
+    background: linear-gradient(90deg, var(--yellow), var(--red));
+}
+
+.bar.integrity .fill {
+    background: repeating-linear-gradient(90deg, var(--green) 0 9px, transparent 9px 11px);
+}
+
+/* Lock-on marker: a rotated square with a pulsing outline, centred on the target. */
+#lock-marker {
+    position: absolute;
+    width: 22px;
+    height: 22px;
+    border: 2px solid var(--red);
+    transform: translate(-50%, -50%) rotate(45deg);
+    box-shadow: 0 0 10px rgba(255, 45, 45, 0.6);
+    display: none;
+}
+
+#lock-marker.on {
+    display: block;
+    animation: pulse 0.8s ease-in-out infinite;
+}
+
+/* Target panel, top centre under the status bar (shown while locked on). */
+#hud-target {
+    position: absolute;
+    top: 62px;
+    left: 50%;
+    width: 420px;
+    transform: translateX(-50%);
+    padding: 8px 12px;
+    background: var(--panel);
+    border: 1px solid rgba(255, 45, 45, 0.6);
+    border-top: 2px solid var(--red);
+    display: none;
+}
+
+#hud-target.on {
+    display: block;
+}
+
+.target-head {
+    display: flex;
+    gap: 12px;
+    align-items: baseline;
+    margin-bottom: 6px;
+}
+
+.target-head .jp {
+    color: var(--red);
+    font-size: 18px;
+}
+
+.target-head .code {
+    font-size: 14px;
+}
+
+.target-head .flag {
+    margin-left: auto;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 1px 6px;
+    background: var(--red);
+    color: #fff;
+    visibility: hidden;
+}
+
+#hud-target.staggered .flag {
+    visibility: visible;
+    animation: flash 0.3s steps(2) infinite;
+}
+
+.target-bar {
+    display: grid;
+    grid-template-columns: 78px 1fr;
+    align-items: center;
+}
+
+.target-bar .bar {
+    margin: 3px 0;
+}
+
+/* Control bindings in the menu. */
+#bindings {
+    display: grid;
+    gap: 4px;
+    margin: 8px 0;
+}
+
+.binding {
+    display: grid;
+    grid-template-columns: 1fr 92px 92px;
+    gap: 6px;
+    align-items: center;
+    font-size: 13px;
+}
+
+#menu button.slot {
+    font-family: var(--mono);
+    text-transform: none;
+    padding: 3px 6px;
+    min-height: 24px;
+}
+
+#menu .controls .sub {
+    margin: 0 0 6px;
+}
+
+@keyframes pulse {
+    50% { box-shadow: 0 0 2px rgba(255, 45, 45, 0.2); }
 }
 
 /* ---------- Menu ---------- */

@@ -17,6 +17,8 @@ require_relative 'physics'
 require_relative 'destruction'
 require_relative 'hud'
 require_relative 'menu'
+require_relative 'input'
+require_relative 'arena'
 require_relative 'mecha'
 
 class Game
@@ -74,18 +76,29 @@ class Game
         'ruins' => [ 0, 60, 0 ]
     }
 
+    # Lock-on: how fast the camera swings towards the target, how far it slides over
+    # the shoulder, and how far towards the target it aims (0 player, 1 target).
+    LOCK_CAMERA_RATE = 6
+    LOCK_SHOULDER = 5.5
+    LOCK_FRAMING = 0.4
+
+    # Hitstop: simulation slows to this fraction for the duration.
+    HITSTOP_SCALE = 0.05
+
+    # Debug keys that can't be remapped (presets 1-4, time flow, telemetry, menu).
+    DEBUG_KEYS = %w[Escape F3 KeyT Digit1 Digit2 Digit3 Digit4]
+
     def start()
-        @keys = {}
+        @input = Input.new
+        @hitstop = 0
 
         @camera_yaw = 0
-        @camera_offset = 0
         @camera_pitch = CAMERA_PITCH
         @camera_radius = CAMERA_RADIUS
         @camera_focus_y = 0
         @camera_distance = CAMERA_RADIUS
         @trauma = 0
         @shake_time = 0
-        @pressed = {}
 
         @blast_radius = BLAST_RADIUS
         @time_speed = TIME_SPEED
@@ -110,14 +123,27 @@ class Game
 
         @mecha.motion.collision = @collision
         @collisions = true
-        @mecha.motion.footing = lambda { |x, z, ground| @physics.surface_height(x, z, ground) }
+        @footing = lambda { |x, z, ground| @physics.surface_height(x, z, ground) }
+
+        @mecha.motion.footing = @footing
 
         @scene.add(@mecha.root)
+
+        spawn = Arena::RIVAL_SPAWN
+
+        @rival_mecha = Mecha.new(spawn[0], spawn[1], spawn[2], Mecha.sparring_palette)
+
+        @rival_mecha.motion.collision = @collision
+        @rival_mecha.motion.footing = @footing
+
+        @scene.add(@rival_mecha.root)
+
+        @arena = Arena.new(@mecha, @rival_mecha)
 
         @time = TimeOfDay.new
         @atmosphere = Atmosphere.new(@renderer, @scene, @camera)
 
-        (@terrain.materials + @scenery.materials + @destruction.materials + Mecha::MATERIALS).each do |material|
+        (@terrain.materials + @scenery.materials + @destruction.materials + Mecha::MATERIALS + @rival_mecha.materials).each do |material|
             @atmosphere.setup_material(material)
         end
 
@@ -131,7 +157,9 @@ class Game
         @menu = Menu.new(
             lambda { |name, value| menu_action(name, value) },
             lambda { |name, value| menu_setting(name, value) },
-            lambda { menu_state() }
+            lambda { menu_state() },
+            @input,
+            lambda { capture_mouse() }
         )
 
         resize_effects()
@@ -184,27 +212,77 @@ class Game
         @scenery.meshes.each { |mesh| @scene.add(mesh) }
     end
 
+    # Click the game to capture the mouse (mouse look); Esc releases it and opens
+    # the menu. Without capture, dragging with the left button turns the camera.
     def listen_to_mouse()
+        canvas = @renderer.domElement
         dragging = false
 
-        @renderer.domElement.addEventListener('mousedown') do |event|
-            dragging = true if Native(event).button == 0
+        Window.addEventListener('contextmenu') { |event| Native(event).preventDefault() }
+
+        Window.addEventListener('mousedown') do |event|
+            event = Native(event)
+            code = "Mouse#{event.button}"
+
+            if @menu.capturing?
+                event.preventDefault()
+
+                @menu.capture(code)
+            elsif !@menu.open?
+                event.preventDefault() if event.button == 1
+
+                if captured?
+                    @input.down(code)
+                elsif `#{event.target.to_n} === #{canvas.to_n}`
+                    dragging = event.button == 0
+
+                    capture_mouse()
+                end
+            end
         end
 
-        Window.addEventListener('mouseup') do
+        Window.addEventListener('mouseup') do |event|
             dragging = false
+
+            @input.up("Mouse#{Native(event).button}")
         end
 
         Window.addEventListener('mousemove') do |event|
-            if dragging
-                event = Native(event)
+            event = Native(event)
 
-                @camera_offset -= event.movementX * MOUSE_SENSITIVITY
+            if captured?
+                @input.look(event.movementX, event.movementY)
+            elsif dragging
+                @camera_yaw -= event.movementX * MOUSE_SENSITIVITY
 
                 @camera_pitch += event.movementY * MOUSE_SENSITIVITY
                 @camera_pitch = @camera_pitch.clamp(CAMERA_MIN_PITCH, CAMERA_MAX_PITCH)
             end
         end
+
+        Document.addEventListener('pointerlockchange') do
+            unless captured?
+                @input.release_all()
+
+                @menu.toggle() unless @menu.open?
+            end
+        end
+    end
+
+    def captured?
+        `document.pointerLockElement != null`
+    end
+
+    def capture_mouse()
+        canvas = @renderer.domElement.to_n
+
+        %x{
+            try {
+                var request = #{canvas}.requestPointerLock();
+
+                if (request && request.catch) request.catch(function() {});
+            } catch (error) {}
+        }
     end
 
     def listen_to_wheel()
@@ -217,14 +295,25 @@ class Game
     def listen_to_keyboard()
         Window.addEventListener('keydown') do |event|
             event = Native(event)
+            code = event.code
 
-            pressed_once(event) unless event.repeat
+            if @menu.capturing?
+                event.preventDefault()
 
-            @keys[event.code] = true
+                @menu.capture(code)
+            else
+                debug_key(event) unless event.repeat
+
+                if !@menu.open? && @input.bound?(code)
+                    event.preventDefault()
+
+                    @input.down(code)
+                end
+            end
         end
 
         Window.addEventListener('keyup') do |event|
-            @keys[Native(event).code] = false
+            @input.up(Native(event).code)
         end
     end
 
@@ -247,7 +336,7 @@ class Game
         @effects.resize(Window.innerHeight * @renderer.getPixelRatio(), CAMERA_FOV)
     end
 
-    def pressed_once(event)
+    def debug_key(event)
         code = event.code
 
         if code == 'Escape'
@@ -269,57 +358,77 @@ class Game
             event.preventDefault()
 
             @debug.toggle()
-        elsif code == 'Space' || code == 'KeyE' || code == 'KeyX'
-            event.preventDefault()
-
-            @pressed[code] = true
         end
     end
 
-    def pressed?(*codes)
-        codes.any? { |code| @keys[code] }
-    end
+    # Camera-relative movement and press flags from the action map.
+    def controls()
+        input = @input
+        active = !@menu.open?
 
-    def axis(positive, negative)
-        (pressed?(*positive) ? 1 : 0) - (pressed?(*negative) ? 1 : 0)
+        axis = lambda { |positive, negative| active ? (input.held?(positive) ? 1 : 0) - (input.held?(negative) ? 1 : 0) : 0 }
+
+        forward = axis.call('move_forward', 'move_back')
+        right = axis.call('move_right', 'move_left')
+
+        yaw = @camera_yaw
+
+        x = Math.sin(yaw) * forward - Math.cos(yaw) * right
+        z = Math.cos(yaw) * forward + Math.sin(yaw) * right
+
+        length = Math.hypot(x, z)
+
+        if length > 1
+            x /= length
+            z /= length
+        end
+
+        press = lambda { |action| active && input.pressed?(action) }
+
+        {
+            move: [ x, z ],
+            run: active && input.held?('run'),
+            jump: press.call('jump'),
+            dash: press.call('dash'),
+            dodge: press.call('dodge'),
+            light: press.call('light_attack'),
+            heavy: press.call('heavy_attack'),
+            parry: press.call('parry'),
+            lock: press.call('lock_on'),
+            blast: press.call('blast')
+        }
     end
 
     def update(dt)
-        active = !@menu.open?
+        # Hitstop: the fight freezes for a moment on hits and parries.
+        sim = @hitstop > 0 ? dt * HITSTOP_SCALE : dt
 
-        forward = active ? axis(%w[KeyW ArrowUp], %w[KeyS ArrowDown]) : 0
-        turn = active ? axis(%w[KeyA ArrowLeft], %w[KeyD ArrowRight]) : 0
+        @hitstop = [ @hitstop - dt, 0 ].max
 
-        run = active && pressed?('ShiftLeft', 'ShiftRight')
+        input = controls()
 
-        input = {
-            forward: forward,
-            turn: turn,
-            run: run && forward > 0,
-            jump: @pressed['Space'],
-            dash: @pressed['KeyE']
-        }
+        look()
 
-        blast = @pressed['KeyX']
+        @arena.toggle_lock(@camera_yaw) if input[:lock]
 
         test_blast(dt)
         run_barrage(dt)
 
-        @pressed = {}
+        result = @arena.update(sim, input, @terrain)
 
-        events = @mecha.update(dt, input, @terrain)
-
-        handle_events(events)
+        handle_events(result[:player], @mecha.motion)
+        handle_events(result[:rival], @rival_mecha.motion)
+        handle_feedback(result[:feedback])
         boost_effects()
 
         position = @mecha.position
 
         @physics.move_mecha(position.x, position.y, position.z)
-        @physics.step(dt)
+        @physics.step(sim)
 
         @destruction.update()
 
-        trigger_blast() if blast
+        trigger_blast() if input[:blast]
 
         @time.advance(dt * @time_speed) if @time.flowing
 
@@ -332,30 +441,145 @@ class Game
 
         @hud.update(dt, hud_state())
         @menu.update(dt)
+
+        @input.end_frame()
+    end
+
+    # Mouse look while captured; while locked on, the camera swings to the target.
+    def look()
+        dx, dy = @input.look_delta
+
+        target = @arena.target_yaw
+
+        if target
+            difference = Duel.angle(target - @camera_yaw)
+
+            @camera_yaw += difference * [ LOCK_CAMERA_RATE * 0.016, 1 ].min
+        else
+            @camera_yaw -= dx
+        end
+
+        @camera_pitch = (@camera_pitch + dy).clamp(CAMERA_MIN_PITCH, CAMERA_MAX_PITCH)
+    end
+
+    def handle_feedback(feedback)
+        feedback.each do |event|
+            kind = event[0]
+            player = @arena.player
+
+            case kind
+            when :swing
+                combatant, move = event[1], event[2]
+
+                next if combatant.equal?(player)
+
+                combatant[:mecha].flare(move[:heavy] ? 1 : 0.5)
+
+                @hud.alert('WARNING', '危', 'red') if move[:heavy] && @arena.lock
+            when :hit
+                attacker, defender, contact, move = event[1], event[2], event[3], event[4]
+
+                @effects.clash(contact, move[:heavy] ? 1 : 0.6)
+
+                @hitstop = move[:heavy] ? 0.12 : 0.07
+
+                add_trauma(move[:heavy] ? 0.45 : 0.25)
+
+                if defender.equal?(player)
+                    @hud.alert('HIT', '被弾', 'red')
+                elsif defender[:fighter].state == :stagger
+                    @hud.alert('POSTURE BREAK', '体勢崩し', 'orange')
+                end
+            when :parry
+                attacker, defender, contact = event[1], event[2], event[3]
+
+                @effects.clash(contact, 1, true)
+
+                @hitstop = 0.15
+
+                add_trauma(0.35)
+
+                if attacker[:fighter].state == :stagger
+                    @hud.alert('POSTURE BREAK', '体勢崩し', 'orange')
+                elsif defender.equal?(player)
+                    @hud.alert('PARRY', '弾き', 'orange')
+                end
+            when :evade
+                defender, contact = event[2], event[3]
+
+                @effects.evade(contact)
+
+                @hud.alert('EVADE', '回避', 'orange') if defender.equal?(player)
+            when :destroyed
+                motion = event[1][:mecha].motion
+
+                @effects.explosion([ motion.x, motion.y + 5, motion.z ], 5)
+
+                add_trauma(0.5)
+
+                @hud.alert('DESTROYED', '撃破', 'red')
+            when :down
+                @hud.alert('SYSTEM DOWN', '機能停止', 'red')
+            end
+        end
     end
 
     def hud_state()
         motion = @mecha.motion
+        fighter = @arena.player[:fighter]
 
-        status = if motion.land_lag > 0 then 'impact'
-            elsif motion.airborne then 'airborne'
-            elsif motion.dash_amount > 0.1 then 'boost'
-            elsif motion.velocity.abs > Locomotion::WALK_SPEED + 0.3 then 'run'
-            elsif motion.velocity.abs > 0.3 then 'walk'
-            else 'standby'
+        status = case fighter.state
+            when :attack then 'attack'
+            when :parry then 'parry'
+            when :dodge then 'evade'
+            when :hitstun, :recoil, :stagger, :down then 'impact'
+            else
+                if motion.land_lag > 0 then 'impact'
+                elsif motion.airborne then 'airborne'
+                elsif motion.dash_amount > 0.1 then 'boost'
+                elsif motion.speed > 0.3 then 'move'
+                else 'standby'
+                end
         end
 
         {
             status: status,
-            armor: 100,
+            armor: fighter.integrity * 100 / fighter.max_integrity,
+            posture: fighter.posture / Fighter::POSTURE_MAX,
+            target: target_state(),
             boost: 1 - motion.dash_cooldown / Locomotion::DASH_COOLDOWN,
-            speed: motion.velocity,
+            speed: motion.speed,
             altitude: [ motion.y - @terrain.height_at(motion.x, motion.z), 0 ].max,
             hour: @time.hour,
             cloudiness: @time.cloudiness,
             haze: @effects.haze,
             fires: @effects.fire_count,
             craters: @destruction.craters.count
+        }
+    end
+
+    # The locked target for the HUD: name, bars and screen position of its marker.
+    def target_state()
+        target = @arena.lock
+
+        return nil unless target
+
+        motion = target[:mecha].motion
+        fighter = target[:fighter]
+
+        point = Three::Vector3.new(motion.x, motion.y + 6.5, motion.z)
+
+        point.project(@camera)
+
+        screen = point.z < 1 ? [ (point.x + 1) / 2 * Window.innerWidth, (1 - point.y) / 2 * Window.innerHeight ] : nil
+
+        {
+            name: target[:name],
+            integrity: fighter.integrity / fighter.max_integrity,
+            posture: fighter.posture / Fighter::POSTURE_MAX,
+            staggered: fighter.state == :stagger,
+            state: fighter.state == :attack ? "attack:#{fighter.phase}:#{fighter.move[:heavy] ? 'heavy' : 'light'}" : fighter.state.to_s,
+            screen: screen
         }
     end
 
@@ -374,6 +598,12 @@ class Game
             x, z, yaw = TELEPORTS[value]
 
             @mecha.motion.teleport(x, z, yaw)
+
+            @camera_yaw = yaw
+        when 'reset_controls' then @input.reset()
+        when 'sparring_reset' then @arena.reset_rival()
+        when 'restore' then @arena.restore_player()
+        when 'break_posture' then @arena.rival[:fighter].break_posture()
         end
     end
 
@@ -398,6 +628,9 @@ class Game
             @post.pixel_ratio = value
 
             resize_effects()
+        when 'sensitivity' then @input.sensitivity = value
+        when 'invert_y' then @input.invert_y = value
+        when 'aggressive' then @arena.ai.aggressive = value
         end
     end
 
@@ -415,7 +648,10 @@ class Game
             lens: @post.enabled?(:lens),
             hud: @hud.visible,
             overlay: @debug.visible,
-            scale: @renderer.getPixelRatio()
+            scale: @renderer.getPixelRatio(),
+            sensitivity: @input.sensitivity,
+            invert_y: @input.invert_y,
+            aggressive: @arena.ai.aggressive
         }
     end
 
@@ -446,15 +682,15 @@ class Game
         due.each { |blast| trigger_blast(blast[:center]) }
     end
 
-    def handle_events(events)
-        motion = @mecha.motion
+    def handle_events(events, motion)
+        player = motion.equal?(@mecha.motion)
 
         events.each do |event|
             case event[0]
             when :footstep
                 @effects.footstep(event[1], event[2], event[3], event[4])
 
-                add_trauma(0.06 + 0.1 * event[4])
+                add_trauma(0.06 + 0.1 * event[4]) if player
             when :land
                 @effects.landing(motion.x, motion.y, motion.z, event[1])
 
@@ -467,6 +703,8 @@ class Game
                 add_trauma(0.2)
             when :bump
                 @effects.landing(motion.x + motion.forward_x * 2, motion.y, motion.z + motion.forward_z * 2, 0.5 * event[1])
+
+                next unless player
 
                 add_trauma(0.45 * event[1])
 
@@ -483,7 +721,9 @@ class Game
 
         return if amount < 0.05
 
-        direction = [ -motion.forward_x * motion.dash_direction, -0.25, -motion.forward_z * motion.dash_direction ]
+        length = [ Math.hypot(motion.impulse_x, motion.impulse_z), 0.001 ].max
+
+        direction = [ -motion.impulse_x / length, -0.25, -motion.impulse_z / length ]
 
         @mecha.nozzles.each { |nozzle| @effects.thrust(nozzle, direction, amount) }
 
@@ -566,31 +806,45 @@ class Game
         @trauma = [ @trauma + amount, 1 ].min
     end
 
+    # The camera yaw is free (mouse look, drag, or lock-on); it orbits the mecha.
+    # Locked on, it aims between the two frames and slides over the right shoulder.
     def follow_camera(dt)
-        @camera_yaw += (@mecha.yaw - @camera_yaw) * [dt * 4, 1].min
+        player = @mecha.position
+        lock = @arena.lock ? @arena.lock[:mecha].motion : nil
 
-        position = @mecha.position
+        @camera_framing = (@camera_framing || 0) + ((lock ? LOCK_FRAMING : 0) - (@camera_framing || 0)) * [ dt * 4, 1 ].min
 
-        yaw = @camera_yaw + @camera_offset
+        if lock
+            @camera_lock_x = lock.x
+            @camera_lock_z = lock.z
+        end
+
+        yaw = @camera_yaw
+        towards = @camera_framing
+        shoulder = LOCK_SHOULDER * towards / LOCK_FRAMING
+
+        # Focus point: the mecha, pulled towards the target and over the shoulder (camera right).
+        focus_x = player.x + ((@camera_lock_x || player.x) - player.x) * towards - Math.cos(yaw) * shoulder
+        focus_z = player.z + ((@camera_lock_z || player.z) - player.z) * towards + Math.sin(yaw) * shoulder
 
         horizontal = Math.cos(@camera_pitch) * @camera_radius
 
         # The camera follows height changes with a lag, so jumps and landings feel heavy.
-        @camera_focus_y += (position.y - @camera_focus_y) * [ dt * 5, 1 ].min
+        @camera_focus_y += (player.y - @camera_focus_y) * [ dt * 5, 1 ].min
 
         look_y = @camera_focus_y + CAMERA_LOOK_HEIGHT
 
-        x = position.x - Math.sin(yaw) * horizontal
-        z = position.z - Math.cos(yaw) * horizontal
+        x = focus_x - Math.sin(yaw) * horizontal
+        z = focus_z - Math.cos(yaw) * horizontal
         y = look_y + Math.sin(@camera_pitch) * @camera_radius
 
-        x, y, z = avoid_obstacles(dt, [ position.x, look_y, position.z ], [ x, y, z ])
+        x, y, z = avoid_obstacles(dt, [ focus_x, look_y, focus_z ], [ x, y, z ])
 
         ground = @terrain.height_at(x, z) + CAMERA_GROUND_CLEARANCE
 
         @camera.position.set(x, [ y, ground ].max, z)
 
-        @camera.lookAt(position.x, look_y, position.z)
+        @camera.lookAt(focus_x, look_y, focus_z)
 
         shake(dt)
         kick_fov(dt)
@@ -652,7 +906,8 @@ class Game
 
         @debug.update(delta, @time, [
             "detriti #{@destruction.debris_count}   intatti #{@destruction.intact_count}   fuochi #{@effects.fire_count}   foschia #{(@effects.haze * 100).round}%",
-            "posizione #{@mecha.position.x.round(1)}, #{@mecha.position.z.round(1)}   crateri #{@destruction.craters.count}"
+            "posizione #{@mecha.position.x.round(1)}, #{@mecha.position.z.round(1)}   crateri #{@destruction.craters.count}",
+            @arena.debug_line
         ])
     end
 end

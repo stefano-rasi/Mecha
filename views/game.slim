@@ -17,10 +17,12 @@ link rel="stylesheet" href="/styles/hud.css"
       span.state ACTIVE
     .hud-chips
       span.chip data-status="standby" STANDBY
-      span.chip data-status="walk" WALK
-      span.chip data-status="run" RUN
+      span.chip data-status="move" MOVE
       span.chip data-status="boost" BOOST
       span.chip data-status="airborne" AIRBORNE
+      span.chip data-status="attack" ATTACK
+      span.chip data-status="parry" PARRY
+      span.chip data-status="evade" EVADE
       span.chip.alarm data-status="impact" IMPACT
 
   .panel.hud-frame
@@ -36,6 +38,11 @@ link rel="stylesheet" href="/styles/hud.css"
       span.value#hud-boost-state READY
     .bar
       .fill#hud-boost
+    .row
+      span.label POSTURE
+      span.jp 体勢
+    .bar.posture
+      .fill#hud-posture
     .cells
       .cell
         span.label SPEED
@@ -75,6 +82,22 @@ link rel="stylesheet" href="/styles/hud.css"
 
   #reticle
     .hex
+
+  #lock-marker
+
+  #hud-target
+    .target-head
+      span.jp 目標
+      span.code#target-name TARGET
+      span.flag STAGGERED
+    .target-bar
+      span.label INTEGRITY
+      .bar.integrity
+        .fill#target-integrity
+    .target-bar
+      span.label POSTURE
+      .bar.posture
+        .fill#target-posture
 
   #alert
     .stripes
@@ -180,44 +203,49 @@ link rel="stylesheet" href="/styles/hud.css"
           option value="2" 200%
         span.value data-display="scale"
 
+    section.panel
+      .panel-head
+        span.label SPARRING
+        span.jp 模擬戦
+      .buttons
+        button data-action="sparring_reset" Riposiziona avversario
+        button data-action="break_posture" Rompi guardia
+        button data-action="restore" Ripristina integrità
+      label.toggle
+        input type="checkbox" data-setting="aggressive"
+        span.name L'avversario attacca
+
     section.panel.controls
       .panel-head
         span.label CONTROLS
         span.jp 操作
+      p.sub Clicca il gioco per catturare il mouse; Esc lo libera. Clicca uno slot e premi un tasto o un pulsante del mouse (Esc annulla, Backspace cancella).
+      #bindings
+      label.slider
+        span.name Sensibilità mouse
+        input type="range" min="0.0005" max="0.008" step="0.0005" data-setting="sensitivity"
+        span.value data-display="sensitivity"
+      label.toggle
+        input type="checkbox" data-setting="invert_y"
+        span.name Inverti asse Y
+      .buttons
+        button.warn data-action="reset_controls" Ripristina predefiniti
       ul
         li
-          span.key W / S
-          span avanti / indietro
-        li
-          span.key A / D
-          span ruota
-        li
-          span.key Shift
-          span corri
-        li
-          span.key Spazio
-          span salta
-        li
-          span.key E
-          span scatto
-        li
-          span.key X
-          span esplosione al centro dello schermo
-        li
-          span.key Mouse
-          span trascina per ruotare la camera, rotella per lo zoom
-        li
           span.key 1 – 4
-          span ora e meteo
+          span ora e meteo (debug)
         li
           span.key T
-          span scorrere del tempo
+          span scorrere del tempo (debug)
         li
           span.key F3
           span telemetria
         li
           span.key Esc
-          span questo menu
+          span menu / libera il mouse
+        li
+          span.key Rotella
+          span zoom della camera
 
   .menu-foot
     span.dot

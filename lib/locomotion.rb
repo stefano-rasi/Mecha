@@ -1,20 +1,21 @@
 require 'opal'
 
-# Heavy mecha movement: inertia, slow turning, short boost dashes, heavy jumps,
-# and foot placement that keeps planted feet fixed on the ground.
+# Heavy mecha movement: camera-relative steering with inertia, turning towards
+# the move direction (or a lock-on target, while strafing), short impulses
+# (boost dash, dodge, attack lunges), heavy jumps, and foot placement that
+# keeps planted feet fixed on the ground.
 # Pure math in world space; Mecha turns this state into a pose.
 class Locomotion
     WALK_SPEED = 3.2
     RUN_SPEED = 5.5
-    BACK_SPEED = 1.8
+    BACK_SPEED = 2.0
 
-    ACCELERATION = 2.6
-    BRAKING = 5.0
+    ACCELERATION = 4.0
+    BRAKING = 6.0
     AIR_CONTROL = 0.25
 
-    TURN_SPEED = 1.1
-    RUN_TURN_FACTOR = 0.65
-    TURN_ACCELERATION = 3.0
+    TURN_SPEED = 2.2
+    FACING_TURN_SPEED = 3.5
 
     DASH_SPEED = 17
     DASH_TIME = 0.45
@@ -28,31 +29,34 @@ class Locomotion
     SETTLE_DISTANCE = 0.35
     FORCED_STEP = 2.4
 
-    attr_reader :x, :y, :z, :yaw, :velocity, :acceleration, :feet,
-                :airborne, :vertical_speed, :land_lag, :dash_amount, :dash_direction, :dash_cooldown
+    attr_reader :x, :y, :z, :yaw, :acceleration, :feet, :airborne, :vertical_speed, :land_lag,
+                :dash_amount, :dash_cooldown, :impulse_amount, :impulse_x, :impulse_z
 
     # Optional: callable (x, y, z, dx, dz) -> [dx, dz] that slides a move along obstacles.
-    attr_writer :collision
+    attr_accessor :collision
 
     # Optional: callable (x, z, ground) -> height of what a foot stands on there
     # (rocks, ruins); defaults to the terrain. The body itself follows the terrain.
     attr_writer :footing
 
-    def initialize()
-        @x = 0
+    def initialize(x = 0, z = 0, yaw = 0)
+        @x = x
         @y = 0
-        @z = 0
-        @yaw = 0
+        @z = z
+        @yaw = yaw
 
-        @speed = 0
-        @velocity = 0
+        @vel_x = 0
+        @vel_z = 0
+        @moved_x = 0
+        @moved_z = 0
         @acceleration = 0
-        @turn_rate = 0
 
-        @dash_timer = 0
-        @dash_direction = 1
-        @dash_cooldown = 0
+        @impulse = nil
+        @impulse_amount = 0
+        @impulse_x = 0
+        @impulse_z = 0
         @dash_amount = 0
+        @dash_cooldown = 0
 
         @airborne = false
         @vertical_speed = 0
@@ -63,14 +67,16 @@ class Locomotion
         @placed = false
     end
 
-    # input: forward (-1..1), turn (-1..1), run, jump, dash (the last two true only on the press frame).
-    # Returns events: [:footstep, x, y, z, strength], [:land, strength], [:jump], [:dash, direction], [:bump, strength].
+    # input: move [x, z] in world space (length up to 1), run, jump, dash (press frame only),
+    # face (yaw to turn towards, e.g. a lock-on target; nil turns towards the move),
+    # hold (true while an action roots the mecha: no steering input).
+    # Returns events: [:footstep, x, y, z, strength], [:land, strength], [:jump], [:dash], [:bump, strength].
     def update(dt, input, terrain)
         events = []
 
         place_feet(terrain) unless @placed
 
-        turn(dt, input)
+        steer(dt, input)
         move(dt, input, events)
         vertical(dt, input, terrain, events)
 
@@ -83,21 +89,36 @@ class Locomotion
         events
     end
 
+    # A short burst along a world direction that fades out (dash, dodge, lunge, knockback).
+    def impulse(direction_x, direction_z, speed, time, kind)
+        length = Math.hypot(direction_x, direction_z)
+
+        return if length < 0.0001
+
+        @impulse = { x: direction_x / length, z: direction_z / length, speed: speed, time: time, left: time, kind: kind }
+    end
+
     # Moves the mecha instantly, at rest; the feet are placed again on the next update.
     def teleport(x, z, yaw)
         @x = x
         @z = z
         @yaw = yaw
 
-        @speed = 0
-        @velocity = 0
-        @turn_rate = 0
-        @dash_timer = 0
-        @dash_amount = 0
+        @vel_x = 0
+        @vel_z = 0
+        @moved_x = 0
+        @moved_z = 0
+        @impulse = nil
         @airborne = false
         @vertical_speed = 0
 
         @placed = false
+    end
+
+    # Shifts the mecha without changing its motion (used to keep frames apart).
+    def nudge(dx, dz)
+        @x += dx
+        @z += dz
     end
 
     def forward_x
@@ -108,67 +129,131 @@ class Locomotion
         Math.cos(@yaw)
     end
 
+    # Actual ground speed this frame (impulses included).
+    def speed
+        Math.hypot(@moved_x, @moved_z)
+    end
+
+    # Actual speed along the facing direction (negative when backing up).
+    def forward_speed
+        @moved_x * forward_x + @moved_z * forward_z
+    end
+
     private
 
-    def turn(dt, input)
-        factor = input[:run] ? RUN_TURN_FACTOR : 1
-        factor *= AIR_CONTROL if @airborne
+    def steer(dt, input)
+        move = input[:move]
 
-        @turn_rate = approach(@turn_rate, input[:turn] * TURN_SPEED * factor, TURN_ACCELERATION * dt)
+        target = input[:face]
+        target ||= Math.atan2(move[0], move[1]) if !input[:hold] && Math.hypot(move[0], move[1]) > 0.1
 
-        @yaw += @turn_rate * dt
+        return unless target
+
+        rate = input[:face] ? FACING_TURN_SPEED : TURN_SPEED
+        rate *= AIR_CONTROL if @airborne
+
+        difference = (target - @yaw + Math::PI) % (Math::PI * 2) - Math::PI
+
+        @yaw += difference.clamp(-rate * dt, rate * dt)
     end
 
     def move(dt, input, events)
-        forward = input[:forward]
+        move = input[:hold] ? [ 0, 0 ] : input[:move]
 
-        target = forward > 0 ? forward * (input[:run] ? RUN_SPEED : WALK_SPEED) : forward * BACK_SPEED
+        magnitude = [ Math.hypot(move[0], move[1]), 1 ].min
 
-        target *= 0.25 if @land_lag > 0
+        top = input[:run] ? RUN_SPEED : WALK_SPEED
 
-        rate = target.abs > @speed.abs && target * @speed >= 0 ? ACCELERATION : BRAKING
-        rate *= AIR_CONTROL if @airborne
+        # Backing away from a target is slower.
+        if input[:face] && magnitude > 0.1 && (move[0] * forward_x + move[1] * forward_z) / magnitude < -0.3
+            top = BACK_SPEED
+        end
 
-        previous = @speed
+        top *= 0.25 if @land_lag > 0
 
-        @speed = approach(@speed, target, rate * dt)
-        @acceleration = dt > 0 ? (@speed - previous) / dt : 0
+        length = [ Math.hypot(move[0], move[1]), 0.0001 ].max
+
+        target_x = move[0] / length * magnitude * top
+        target_z = move[1] / length * magnitude * top
+
+        accelerate(dt, target_x, target_z)
 
         @dash_cooldown = [ @dash_cooldown - dt, 0 ].max
         @land_lag = [ @land_lag - dt, 0 ].max
 
         if input[:dash] && @dash_cooldown <= 0 && @land_lag <= 0
-            @dash_timer = DASH_TIME
-            @dash_direction = forward < 0 ? -1 : 1
+            direction = magnitude > 0.1 ? move : [ forward_x, forward_z ]
+
+            impulse(direction[0], direction[1], DASH_SPEED, DASH_TIME, :dash)
+
             @dash_cooldown = DASH_COOLDOWN
 
-            events << [ :dash, @dash_direction ]
+            events << [ :dash ]
         end
 
-        dash = 0
+        advance_impulse(dt)
 
-        if @dash_timer > 0
-            @dash_timer = [ @dash_timer - dt, 0 ].max
-
-            progress = 1 - @dash_timer / DASH_TIME
-
-            dash = DASH_SPEED * @dash_direction * (1 - progress) ** 1.5
-        end
-
-        @dash_amount = dash.abs / DASH_SPEED
-        @velocity = @speed + dash
-
-        dx = forward_x * @velocity * dt
-        dz = forward_z * @velocity * dt
+        dx = (@vel_x + @impulse_x) * dt
+        dz = (@vel_z + @impulse_z) * dt
 
         dx, dz = collide(dx, dz, dt, events) if @collision && dt > 0
 
         @x += dx
         @z += dz
+
+        @moved_x = dt > 0 ? dx / dt : 0
+        @moved_z = dt > 0 ? dz / dt : 0
     end
 
-    # Slides the move along obstacles; speed can't build up against a wall,
-    # and hitting one during a dash ends the dash with a bump.
+    def accelerate(dt, target_x, target_z)
+        previous = @vel_x * forward_x + @vel_z * forward_z
+
+        delta_x = target_x - @vel_x
+        delta_z = target_z - @vel_z
+
+        distance = Math.hypot(delta_x, delta_z)
+
+        rate = Math.hypot(target_x, target_z) > Math.hypot(@vel_x, @vel_z) ? ACCELERATION : BRAKING
+        rate *= AIR_CONTROL if @airborne
+
+        step = rate * dt
+
+        if distance > step
+            delta_x *= step / distance
+            delta_z *= step / distance
+        end
+
+        @vel_x += delta_x
+        @vel_z += delta_z
+
+        current = @vel_x * forward_x + @vel_z * forward_z
+
+        @acceleration = dt > 0 ? (current - previous) / dt : 0
+    end
+
+    def advance_impulse(dt)
+        @impulse_x = 0
+        @impulse_z = 0
+        @impulse_amount = 0
+        @dash_amount = 0
+
+        return unless @impulse
+
+        @impulse[:left] = [ @impulse[:left] - dt, 0 ].max
+
+        fade = (@impulse[:left] / @impulse[:time]) ** 1.5
+        speed = @impulse[:speed] * fade
+
+        @impulse_x = @impulse[:x] * speed
+        @impulse_z = @impulse[:z] * speed
+        @impulse_amount = speed / DASH_SPEED
+        @dash_amount = @impulse[:kind] == :dash ? fade : 0
+
+        @impulse = nil if @impulse[:left] <= 0
+    end
+
+    # Slides the move along obstacles; velocity can't build up against a wall,
+    # and hitting one during a dash or dodge ends it with a bump.
     def collide(dx, dz, dt, events)
         wanted = Math.hypot(dx, dz)
 
@@ -180,17 +265,14 @@ class Locomotion
 
         return [ moved_x, moved_z ] if ratio > 0.95
 
-        along = (moved_x * forward_x + moved_z * forward_z) / dt
+        if @impulse && @impulse_amount > 0.15 && ratio < 0.5
+            events << [ :bump, @impulse_amount ]
 
-        if @dash_amount > 0.15 && ratio < 0.5
-            events << [ :bump, @dash_amount ]
-
-            @dash_timer = 0
-            @dash_amount = 0
+            @impulse = nil
         end
 
-        @speed = @speed > 0 ? [ @speed, [ along, 0 ].max ].min : [ @speed, [ along, 0 ].min ].max
-        @velocity = along
+        @vel_x = moved_x / dt
+        @vel_z = moved_z / dt
 
         [ moved_x, moved_z ]
     end
@@ -260,28 +342,30 @@ class Locomotion
         @feet.each do |foot|
             hx, hz = home(foot)
 
-            foot[:x] = hx + forward_x * @velocity * 0.08
-            foot[:z] = hz + forward_z * @velocity * 0.08
+            foot[:x] = hx + @moved_x * 0.08
+            foot[:z] = hz + @moved_z * 0.08
             foot[:y] = @y + tuck
             foot[:swing] = false
         end
     end
 
     def step_feet(dt, terrain, events)
-        skating = @dash_amount > 0.15
+        skating = @impulse_amount > 0.15
 
-        duration = (0.62 - @velocity.abs * 0.05).clamp(0.34, 0.62)
-        reach = @velocity * duration * 0.6
+        duration = (0.62 - speed * 0.05).clamp(0.34, 0.62)
+        reach_x = @moved_x * duration * 0.6
+        reach_z = @moved_z * duration * 0.6
+        reach = Math.hypot(reach_x, reach_z)
 
         @feet.each_with_index do |foot, index|
             other = @feet[1 - index]
 
             hx, hz = home(foot)
 
-            # Boost dash: feet skid along the ground instead of stepping.
+            # Dash or dodge: feet skid along the ground instead of stepping.
             if skating
-                foot[:x] = hx + forward_x * @velocity * 0.04
-                foot[:z] = hz + forward_z * @velocity * 0.04
+                foot[:x] = hx + @moved_x * 0.04
+                foot[:z] = hz + @moved_z * 0.04
                 foot[:y] = surface(terrain, foot[:x], foot[:z]) + 0.12
                 foot[:swing] = false
                 foot[:skating] = true
@@ -295,31 +379,29 @@ class Locomotion
             end
 
             if foot[:swing]
-                swing(foot, dt, hx, hz, reach, terrain, events)
+                swing(foot, dt, hx + reach_x, hz + reach_z, terrain, events)
             else
                 distance = Math.hypot(foot[:x] - hx, foot[:z] - hz)
 
-                threshold = [ SETTLE_DISTANCE, reach.abs ].max
+                threshold = [ SETTLE_DISTANCE, reach ].max
 
                 if (distance > threshold && !other[:swing]) || distance > FORCED_STEP
                     foot[:swing] = true
                     foot[:t] = 0
                     foot[:duration] = duration
-                    foot[:lift] = 0.45 + @velocity.abs * 0.08
+                    foot[:lift] = 0.45 + speed * 0.08
                     foot[:from] = [ foot[:x], foot[:y], foot[:z] ]
                 end
             end
         end
     end
 
-    def swing(foot, dt, hx, hz, reach, terrain, events)
+    def swing(foot, dt, target_x, target_z, terrain, events)
         foot[:t] += dt / foot[:duration]
 
         t = foot[:t].clamp(0, 1)
         eased = t * t * (3 - 2 * t)
 
-        target_x = hx + forward_x * reach
-        target_z = hz + forward_z * reach
         target_y = surface(terrain, target_x, target_z)
 
         from = foot[:from]
@@ -333,7 +415,7 @@ class Locomotion
         foot[:swing] = false
         foot[:y] = target_y
 
-        strength = 0.35 + 0.65 * (@velocity.abs / RUN_SPEED).clamp(0, 1)
+        strength = 0.35 + 0.65 * (speed / RUN_SPEED).clamp(0, 1)
 
         events << [ :footstep, foot[:x], foot[:y], foot[:z], strength ]
     end
@@ -342,13 +424,5 @@ class Locomotion
         ground = terrain.height_at(x, z)
 
         @footing ? @footing.call(x, z, ground) : ground
-    end
-
-    def approach(value, target, step)
-        if value < target
-            [ value + step, target ].min
-        else
-            [ value - step, target ].max
-        end
     end
 end

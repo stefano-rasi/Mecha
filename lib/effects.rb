@@ -129,6 +129,31 @@ class Effects
         end
     end
 
+    PARRY_SPARK = [ 5, 6, 9 ]
+
+    # Blade contact: a flash and a spray of sparks (parries are brighter and bluer).
+    def clash(position, strength, parry = false)
+        color = parry ? PARRY_SPARK : SPARK
+
+        3.times do
+            @glow.emit(position, [ 0, 0, 0 ], { life: 0.08, size: 2.5 + 2 * strength, grow: 4 + 3 * strength, alpha: 1, color: parry ? PARRY_SPARK : FLASH, drag: 0 })
+        end
+
+        (20 + 30 * strength).round.times do
+            direction = random_direction(0.3)
+
+            @glow.emit(position, scale(direction, @random.range(8, 22) * (0.6 + strength)),
+                { life: @random.range(0.25, 0.6), size: 0.25, grow: 0.1, alpha: 1, color: color, drag: 1.5, lift: -14 })
+        end
+    end
+
+    # A dodge through an attack: a faint cold streak.
+    def evade(position)
+        6.times do
+            @glow.emit(position, [ @random.range(-3, 3), @random.range(0, 2), @random.range(-3, 3) ], { life: 0.25, size: 1.2, grow: 2.5, alpha: 0.5, color: THRUST, drag: 3 })
+        end
+    end
+
     # A fresh crater: fires on its rim and mounds, and a bowl that smoulders for a long time.
     def crater(x, z, radius)
         (2 + @random.range(0, 2).floor).times do
