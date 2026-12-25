@@ -4,4 +4,4 @@ assets/mecha/*.png filter=lfs diff=lfs merge=lfs -text
 assets/mecha/*.jpg filter=lfs diff=lfs merge=lfs -text
 assets/mecha/*.fbx filter=lfs diff=lfs merge=lfs -text
 assets/mecha/*.glb filter=lfs diff=lfs merge=lfs -text
-assets/mecha/*.skin filter=lfs diff=lfs merge=lfs -text
+assets/mecha/*.blend filter=lfs diff=lfs merge=lfs -text

@@ -2,56 +2,42 @@ require 'opal'
 
 require 'lib/js/three'
 
-require_relative 'skeleton'
-
 class Mecha
-    HEIGHT = 9.5
-
-    RUN_SPEED = 14
     WALK_SPEED = 6
     TURN_SPEED = 1.8
+    BOOST_SPEED = 14
 
-    STRIDE = 0.5
-    ARM_SWING = 0.15
-    BOB = 0.03
+    STRIDE_SPEED = 3.75
+
+    REACH = 6
+    HEALTH = 3
+
+    FADE = 0.15
+
+    ATTACK_START = 10 / 30.0
+    ATTACK_END = 14 / 30.0
+
+    ONE_SHOTS = %w[attack hit defeated]
 
     attr_reader :root
 
-    def initialize()
+    def initialize(model, clips)
         @root = Three::Group.new()
 
-        @phase = 0
-        @gait = 0
-    end
+        @root.add(model)
 
-    def load(model, skin)
-        mesh = find_mesh(model)
+        @mixer = Three::AnimationMixer.new(model)
 
-        skinned = Three::SkinnedMesh.new(mesh.geometry, mesh.material)
+        @actions = clips.to_h { |clip| [clip.name, @mixer.clipAction(clip)] }
 
-        skinned.castShadow = true
-        skinned.receiveShadow = true
-        skinned.frustumCulled = false
+        ONE_SHOTS.each do |name|
+            @actions[name].setLoop($$[:THREE].LoopOnce, 1)
+            @actions[name].clampWhenFinished = true
+        end
 
-        add_skin(mesh.geometry, skin)
+        @health = HEALTH
 
-        @bones = build_bones(skinned)
-
-        skinned.updateMatrixWorld(true)
-        skinned.bind(Three::Skeleton.new(Skeleton::BONES.map { |bone| @bones[bone[:name]] }))
-
-        box = Three::Box3.new().setFromObject(model)
-
-        scale = HEIGHT / (box.max.y - box.min.y)
-
-        holder = Three::Group.new()
-
-        holder.scale.setScalar(scale)
-        holder.position.y = -box.min.y * scale
-
-        holder.add(skinned)
-
-        @root.add(holder)
+        play('idle')
     end
 
     def position
@@ -62,100 +48,89 @@ class Mecha
         @root.rotation.y
     end
 
-    def update(dt, forward, turn, run)
-        speed = run ? RUN_SPEED : WALK_SPEED
+    def defeated?
+        @state == 'defeated'
+    end
 
-        @root.rotation.y += turn * TURN_SPEED * dt
+    def distance_to(other)
+        Math.hypot(other.position.x - position.x, other.position.z - position.z)
+    end
 
-        distance = forward * speed * dt
+    def angle_to(other)
+        angle = Math.atan2(other.position.x - position.x, other.position.z - position.z) - yaw
 
-        @root.position.x += Math.sin(yaw) * distance
-        @root.position.z += Math.cos(yaw) * distance
+        Math.atan2(Math.sin(angle), Math.cos(angle))
+    end
 
-        animate(dt, forward, turn, run) if @bones
+    def update(dt, forward: 0, turn: 0, boost: false, attack: false)
+        @time += dt
+
+        @mixer.update(dt)
+
+        return if busy?
+
+        if attack
+            @landed = false
+
+            play('attack')
+        else
+            move(dt, forward, turn, boost)
+        end
+    end
+
+    def strike(target)
+        return if @state != 'attack' || @landed || !@time.between?(ATTACK_START, ATTACK_END)
+
+        return if target.defeated? || distance_to(target) > REACH || angle_to(target).abs > 0.8
+
+        @landed = true
+
+        target.take_hit()
+    end
+
+    def take_hit()
+        @health -= 1
+
+        play(@health > 0 ? 'hit' : 'defeated')
     end
 
     private
 
-    def animate(dt, forward, turn, run)
-        moving = forward != 0 || turn != 0
-
-        target = moving ? (run ? 1.4 : 1) : 0
-
-        @gait += (target - @gait) * [dt * 6, 1].min
-
-        direction = forward < 0 ? -1 : 1
-
-        @phase += dt * (run ? 7 : 4.5) * direction if moving
-
-        swing = Math.sin(@phase) * STRIDE * @gait
-
-        @bones[:right_thigh].rotation.x = swing
-        @bones[:left_thigh].rotation.x = -swing
-
-        @bones[:right_shin].rotation.x = [Math.cos(@phase), 0].max * 0.9 * @gait
-        @bones[:left_shin].rotation.x = [-Math.cos(@phase), 0].max * 0.9 * @gait
-
-        @bones[:right_upper_arm].rotation.x = -swing * ARM_SWING / STRIDE
-        @bones[:left_upper_arm].rotation.x = swing * ARM_SWING / STRIDE
-
-        @bones[:pelvis].position.y = Skeleton::JOINTS[:pelvis][1] + Math.cos(@phase).abs * BOB * @gait
-        @bones[:chest].rotation.y = swing * 0.2
+    def busy?
+        defeated? || (ONE_SHOTS.include?(@state) && @time < @actions[@state].getClip().duration)
     end
 
-    def find_mesh(model)
-        mesh = nil
+    def move(dt, forward, turn, boost)
+        speed = forward * (boost ? BOOST_SPEED : WALK_SPEED)
 
-        model.traverse do |object|
-            object = Native(object)
+        @root.rotation.y += turn * TURN_SPEED * dt
 
-            mesh = object if object.isMesh
+        @root.position.x += Math.sin(yaw) * speed * dt
+        @root.position.z += Math.cos(yaw) * speed * dt
+
+        @actions['walk'].timeScale = speed == 0 ? 1 : speed / STRIDE_SPEED
+
+        if forward == 0 && turn == 0
+            play('idle')
+        else
+            play(boost ? 'boost' : 'walk')
+        end
+    end
+
+    def play(state)
+        return if state == @state && !ONE_SHOTS.include?(state)
+
+        action = @actions[state].reset()
+
+        if @state && @state != state
+            @actions[@state].fadeOut(FADE)
+
+            action.fadeIn(FADE)
         end
 
-        mesh
-    end
+        action.play()
 
-    def add_skin(geometry, skin)
-        count = geometry.attributes.position.count
-
-        %x{
-            var labels = new Uint8Array(#{skin});
-            var indices = new Uint16Array(#{count} * 4);
-            var weights = new Float32Array(#{count} * 4);
-
-            for (var i = 0; i < #{count}; i++) {
-                indices[i * 4] = labels[i];
-                weights[i * 4] = 1;
-            }
-
-            #{geometry.to_n}.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(indices, 4));
-            #{geometry.to_n}.setAttribute('skinWeight', new THREE.Float32BufferAttribute(weights, 4));
-        }
-    end
-
-    def build_bones(skinned)
-        bones = {}
-
-        Skeleton::BONES.each do |bone|
-            object = Three::Bone.new()
-
-            head = Skeleton::JOINTS[bone[:head]]
-
-            if bone[:parent]
-                parent_head = Skeleton::JOINTS[Skeleton::BONES[Skeleton.index(bone[:parent])][:head]]
-
-                object.position.set(head[0] - parent_head[0], head[1] - parent_head[1], head[2] - parent_head[2])
-
-                bones[bone[:parent]].add(object)
-            else
-                object.position.set(*head)
-
-                skinned.add(object)
-            end
-
-            bones[bone[:name]] = object
-        end
-
-        bones
+        @state = state
+        @time = 0
     end
 end

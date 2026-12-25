@@ -5,6 +5,7 @@ require 'lib/js/window'
 require 'lib/js/console'
 require 'lib/js/document'
 
+require_relative 'enemy'
 require_relative 'mecha'
 
 class Game
@@ -27,6 +28,11 @@ class Game
     MOUSE_SENSITIVITY = 0.005
     WHEEL_SENSITIVITY = 0.001
 
+    ENEMY_COLOR = [3, 0.45, 0.6]
+    ENEMY_DISTANCE = 30
+
+    MINIMUM_DISTANCE = 4
+
     def start()
         @keys = {}
 
@@ -40,10 +46,6 @@ class Game
         create_camera()
         create_lights()
         create_ground()
-
-        @mecha = Mecha.new
-
-        @scene.add(@mecha.root)
 
         load_model()
 
@@ -89,6 +91,7 @@ class Game
         @sun.castShadow = true
 
         @sun.shadow.mapSize.set(2048, 2048)
+        @sun.shadow.normalBias = 0.05
 
         shadow_camera = @sun.shadow.camera
 
@@ -123,15 +126,9 @@ class Game
         loading = Document.getElementById('loading')
 
         on_load = proc do |gltf|
-            skin_loader = Three::FileLoader.new()
+            create_mechas(Native(gltf))
 
-            skin_loader.setResponseType('arraybuffer')
-
-            skin_loader.load('/assets/mecha/mecha.skin', proc { |skin|
-                @mecha.load(Native(gltf).scene, skin)
-
-                loading.remove()
-            })
+            loading.remove()
         end
 
         on_progress = proc do |event|
@@ -143,6 +140,44 @@ class Game
         end
 
         Three::GLTFLoader.new().load('/assets/mecha/mecha.glb', on_load, on_progress)
+    end
+
+    def create_mechas(gltf)
+        enemy_model = $$[:THREE].cloneSkeleton(gltf.scene)
+
+        each_mesh(gltf.scene) do |mesh|
+            mesh.castShadow = true
+            mesh.receiveShadow = true
+            mesh.frustumCulled = false
+        end
+
+        each_mesh(enemy_model) do |mesh|
+            mesh.castShadow = true
+            mesh.receiveShadow = true
+            mesh.frustumCulled = false
+
+            mesh.material = mesh.material.clone()
+            mesh.material.color.setRGB(*ENEMY_COLOR)
+        end
+
+        @player = Mecha.new(gltf.scene, gltf.animations)
+        @opponent = Mecha.new(enemy_model, gltf.animations)
+
+        @opponent.position.z = ENEMY_DISTANCE
+        @opponent.root.rotation.y = Math::PI
+
+        @enemy = Enemy.new(@opponent)
+
+        @scene.add(@player.root)
+        @scene.add(@opponent.root)
+    end
+
+    def each_mesh(model)
+        model.traverse do |object|
+            object = Native(object)
+
+            yield object if object.isMesh
+        end
     end
 
     def listen_to_mouse()
@@ -207,20 +242,43 @@ class Game
         forward = axis(%w[KeyW ArrowUp], %w[KeyS ArrowDown])
         turn = axis(%w[KeyA ArrowLeft], %w[KeyD ArrowRight])
 
-        run = pressed?('ShiftLeft', 'ShiftRight')
+        boost = forward > 0 && pressed?('ShiftLeft', 'ShiftRight')
 
         forward *= 0.5 if forward < 0
 
-        @mecha.update(dt, forward, turn, run && forward > 0)
+        @player.update(dt, forward: forward, turn: turn, boost: boost, attack: pressed?('Space'))
+        @enemy.update(dt, @player)
+
+        @player.strike(@opponent)
+        @opponent.strike(@player)
+
+        keep_apart()
 
         follow_camera(dt)
         follow_sun()
     end
 
-    def follow_camera(dt)
-        @camera_yaw += (@mecha.yaw - @camera_yaw) * [dt * 4, 1].min
+    def keep_apart()
+        distance = @player.distance_to(@opponent)
 
-        position = @mecha.position
+        return if distance == 0 || distance >= MINIMUM_DISTANCE || @player.defeated? || @opponent.defeated?
+
+        push = (MINIMUM_DISTANCE - distance) / distance / 2
+
+        x = (@opponent.position.x - @player.position.x) * push
+        z = (@opponent.position.z - @player.position.z) * push
+
+        @player.position.x -= x
+        @player.position.z -= z
+
+        @opponent.position.x += x
+        @opponent.position.z += z
+    end
+
+    def follow_camera(dt)
+        @camera_yaw += (@player.yaw - @camera_yaw) * [dt * 4, 1].min
+
+        position = @player.position
 
         yaw = @camera_yaw + @camera_offset
 
@@ -238,7 +296,7 @@ class Game
     end
 
     def follow_sun()
-        position = @mecha.position
+        position = @player.position
 
         @sun.position.set(position.x - 12, 30, position.z - 18)
         @sun.target.position.set(position.x, 0, position.z)
@@ -249,7 +307,9 @@ class Game
             render
         end
 
-        update([@clock.getDelta(), 0.1].min)
+        dt = [@clock.getDelta(), 0.1].min
+
+        update(dt) if @player
 
         @renderer.render(@scene, @camera)
     end
